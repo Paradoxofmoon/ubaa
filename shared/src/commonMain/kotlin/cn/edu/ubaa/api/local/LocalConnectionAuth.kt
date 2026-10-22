@@ -14,6 +14,7 @@ import cn.edu.ubaa.api.auth.UserServiceBackend
 import cn.edu.ubaa.api.auth.toUserFacingApiException
 import cn.edu.ubaa.api.auth.userFacingMessageForCode
 import cn.edu.ubaa.api.core.getDefaultEngine
+import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.model.dto.CaptchaInfo
 import cn.edu.ubaa.model.dto.LoginPreloadResponse
 import cn.edu.ubaa.model.dto.LoginRequest
@@ -389,6 +390,7 @@ internal suspend fun validateLocalConnectionSession(): LocalConnectionSessionVal
         header("X-Requested-With", "XMLHttpRequest")
       }
   if (response.status != HttpStatusCode.OK) {
+    platformLog("LOGIN", "validate: status=${response.status}")
     return if (response.status.value in 500..599) {
       LocalConnectionSessionValidationState.TransientError
     } else {
@@ -397,6 +399,7 @@ internal suspend fun validateLocalConnectionSession(): LocalConnectionSessionVal
   }
 
   val body = response.bodyAsText()
+  platformLog("LOGIN", "validate body=${body.take(200)}")
   if (!body.trimStart().startsWith("{")) {
     return LocalConnectionSessionValidationState.Invalid
   }
@@ -550,8 +553,13 @@ internal class LocalAuthServiceBackend : AuthServiceBackend {
             }
         val submitResponse =
             noRedirectClient.post(loginUrl()) { setBody(FormDataContent(parameters)) }
+        platformLog(
+            "LOGIN",
+            "CAS post: status=${submitResponse.status} location=${submitResponse.headers[HttpHeaders.Location]} body=${runCatching { submitResponse.bodyAsText() }.getOrNull()?.take(120)}",
+        )
         followRedirectsAndCheckError(submitResponse, noRedirectClient)
-        activateUcLogin()
+        val activateStatus = activateUcLogin()
+        platformLog("LOGIN", "uc activate: $activateStatus")
       }
 
       when (val validation = validateLocalConnectionSession()) {
@@ -672,8 +680,38 @@ internal class LocalAuthServiceBackend : AuthServiceBackend {
     }
   }
 
-  private suspend fun activateUcLogin() {
-    LocalUpstreamClientProvider.shared().get(localUcActivateUrl())
+  /**
+   * 激活 uc.buaa.edu.cn 会话。
+   *
+   * 学校侧现在 `uc/api/login?target=...` 会 302 到 `sso.buaa.edu.cn/login?service=...`，再由 CAS 带 ticket 跳回，
+   * 才真正写入 uc 会话 cookie。之前这里只发一次 GET 且不跟随重定向，导致 uc 会话从未建立、 `uc/status` 恒返回
+   * `{"code":10600}`（表现为登录后立刻"登录态已失效"）。
+   *
+   * 另外重定向里出现 `http://sso.buaa.edu.cn/...`，Secure 的 CAS TGC cookie 在 http 下不会被带上， 因此统一把 buaa.edu.cn
+   * 的 http 跳转升级为 https。
+   */
+  private suspend fun activateUcLogin(): String {
+    val client = LocalUpstreamClientProvider.shared()
+    var url = localUcActivateUrl()
+    var hops = 0
+    var lastStatus = HttpStatusCode.OK
+    while (hops < 6) {
+      val response = client.get(url)
+      lastStatus = response.status
+      val location = response.headers[HttpHeaders.Location]
+      if (response.status.value !in 300..399 || location.isNullOrBlank()) break
+      url = upgradeBuaaHttps(resolveRedirectUrl(response.call.request.url, location))
+      hops++
+    }
+    return "status=$lastStatus hops=$hops url=$url"
+  }
+
+  /** buaa.edu.cn 域内把 http 升级为 https，避免 Secure cookie 在重定向链上丢失。 */
+  private fun upgradeBuaaHttps(url: String): String {
+    if (!url.startsWith("http://")) return url
+    val hostPart = url.removePrefix("http://").substringBefore('/')
+    if (!hostPart.endsWith("buaa.edu.cn")) return url
+    return "https://" + url.removePrefix("http://")
   }
 
   @OptIn(ExperimentalEncodingApi::class)
