@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.network.DebugFileSink
 import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.ui.common.util.formatMoney
+import cn.edu.ubaa.ui.common.util.rememberPayOpener
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 
@@ -54,6 +55,10 @@ fun ElectricityScreen(
   // 诊断序列落盘（/data/user/0/cn.edu.ubaa/cache/ubaa_debug/elec_pay_status.txt），
   // 页面加载/自动点击/唤起 scheme 全程可查，方便 adb pull 定位支付失败。
   val payLog = remember { StringBuilder() }
+  // 支付登录态失效：收银台被重定向到 pass.cc-pay.cn 登录页（校园支付 SSO 会话不可用）。
+  // 学校统一身份认证故障时必然出现，此时 App 内无法完成支付，引导改走微信小程序。
+  var payLoginRequired by remember(cashierUrl) { mutableStateOf(false) }
+  val openPayScheme = rememberPayOpener()
   // 与校园卡一致的隐藏 WebView：加载真实收银台页并注入 JS 自动点支付渠道，唤起支付 App。
   if (cashierUrl != null) {
     SchemeTriggerWebView(
@@ -62,6 +67,9 @@ fun ElectricityScreen(
         onDiagnose = { msg ->
           payStatus = msg
           platformLog("ELECPAY", msg)
+          if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
+            payLoginRequired = true
+          }
           if (payLog.length < 4000) payLog.append(msg).append('\n')
           DebugFileSink.write("elec_pay_status.txt", payLog.toString())
         },
@@ -127,7 +135,32 @@ fun ElectricityScreen(
       }
     }
   }
+
+  // 校园支付登录态失效（学校统一身份认证故障）→ 引导改走微信小程序完成缴费
+  if (payLoginRequired) {
+    AlertDialog(
+        onDismissRequest = { payLoginRequired = false },
+        title = { Text("校园支付需要重新登录") },
+        text = {
+          Text("学校统一身份认证（SSO）当前无法完成登录，App 内暂时无法唤起微信支付。\n\n" + "可改用微信「北京航空航天大学」小程序完成电费缴纳，或稍后在本页重试。")
+        },
+        confirmButton = {
+          TextButton(
+              onClick = {
+                payLoginRequired = false
+                openPayScheme("weixin://dl/business/?appid=$BUAA_MINI_PROGRAM_APPID")
+              }
+          ) {
+            Text("打开微信小程序")
+          }
+        },
+        dismissButton = { TextButton(onClick = { payLoginRequired = false }) { Text("稍后重试") } },
+    )
+  }
 }
+
+/** 微信「北京航空航天大学」小程序 AppID（电费缴费等服务的官方入口）。 */
+private const val BUAA_MINI_PROGRAM_APPID = "wxf68a40a9f57c8f3f"
 
 // ===== 查询 tab =====
 
