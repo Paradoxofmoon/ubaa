@@ -96,8 +96,7 @@ internal class LocalClassroomApiBackend : ClassroomApiBackend {
 private fun isLocalClassroomSessionExpired(response: HttpResponse, body: String): Boolean =
     LocalLoginPageDetector.isSessionExpired(
         status = response.status,
-        finalUrl = response.headers[HttpHeaders.Location]
-            ?: response.call.request.url.toString(),
+        finalUrl = response.headers[HttpHeaders.Location] ?: response.call.request.url.toString(),
         body = body,
         strict = true,
     )

@@ -33,6 +33,15 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 
 class LocalJudgeApiBackendTest {
+  /**
+   * 统一的测试用「现在」。
+   *
+   * 生产代码会把「开始时间早于六个月」的作业过滤掉（`startedBeforeSixMonthCutoff`），而本文件的 HTML 固件 用的是 2026-04 的固定日期：跑到
+   * 2026-10 之后，所有作业都会被判成过期，用例集体变成空列表。 因此统一注入固定时钟，避免用例随真实日期腐化。
+   */
+  private fun judgeApi(): JudgeApi =
+      JudgeApi(LocalJudgeApiBackend(nowProvider = { FIXED_JUDGE_NOW }))
+
   @BeforeTest
   fun setup() {
     runTest { localConnectionTestMutex.lock() }
@@ -108,7 +117,7 @@ class LocalJudgeApiBackendTest {
     }
     useMockUpstream(engine)
 
-    val result = JudgeApi().getAssignments()
+    val result = judgeApi().getAssignments()
 
     assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
     val assignment = result.getOrNull()?.assignments?.single()
@@ -243,7 +252,7 @@ class LocalJudgeApiBackendTest {
     }
     useMockUpstream(engine)
 
-    val result = JudgeApi().getAssignments(includeExpired = true)
+    val result = judgeApi().getAssignments(includeExpired = true)
 
     assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
     assertEquals(listOf("101"), result.getOrNull()?.assignments?.map { it.assignmentId })
@@ -385,7 +394,7 @@ class LocalJudgeApiBackendTest {
     }
     useMockUpstream(engine, followRedirectsOverride = false)
 
-    val result = JudgeApi().getAssignments()
+    val result = judgeApi().getAssignments()
 
     assertTrue(
         result.isSuccess,
@@ -443,7 +452,7 @@ class LocalJudgeApiBackendTest {
       }
     }
     useMockUpstream(engine)
-    val api = JudgeApi()
+    val api = judgeApi()
 
     val first = api.getAssignments()
     val second = api.getAssignments()
@@ -507,7 +516,7 @@ class LocalJudgeApiBackendTest {
     }
     useMockUpstream(engine)
 
-    val result = JudgeApi().getAssignments()
+    val result = judgeApi().getAssignments()
 
     assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
     assertEquals("设计作业", result.getOrNull()?.assignments?.single()?.title)
@@ -568,7 +577,7 @@ class LocalJudgeApiBackendTest {
     }
     useMockUpstream(engine)
 
-    val result = JudgeApi().getAssignments()
+    val result = judgeApi().getAssignments()
 
     assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
     assertEquals("设计作业", result.getOrNull()?.assignments?.single()?.title)
@@ -615,7 +624,7 @@ class LocalJudgeApiBackendTest {
     }
     useMockUpstream(engine)
 
-    val result = JudgeApi().getAssignmentDetail("1", "101")
+    val result = judgeApi().getAssignmentDetail("1", "101")
 
     assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
     val detail = result.getOrNull()
@@ -665,12 +674,16 @@ class LocalJudgeApiBackendTest {
       }
     }
     useMockUpstream(engine)
-    val api = JudgeApi()
+    // 直接持有 backend：生产里会话重置会走 DefaultApiFactory.clearCachedBackends() → backend.clearCache()，
+    // 这里绕过了工厂，必须显式模拟这一步，否则会复用已关闭的旧客户端。
+    val backend = LocalJudgeApiBackend(nowProvider = { FIXED_JUDGE_NOW })
+    val api = JudgeApi(backend)
     val keys = listOf(JudgeAssignmentDetailKeyDto("1", "101"))
 
     val first = api.getAssignmentDetails(keys)
     val second = api.getAssignmentDetails(keys)
     ConnectionRuntime.resetSession()
+    backend.clearCache()
     useMockUpstream(engine)
     LocalAuthSessionStore.save(
         LocalAuthSession(
@@ -743,7 +756,7 @@ class LocalJudgeApiBackendTest {
     }
     useMockUpstream(engine, storageMode = ConnectionMode.WEBVPN)
 
-    val result = JudgeApi().getAssignmentDetails(listOf(JudgeAssignmentDetailKeyDto("1", "101")))
+    val result = judgeApi().getAssignmentDetails(listOf(JudgeAssignmentDetailKeyDto("1", "101")))
 
     assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
     assertEquals("101", result.getOrNull()?.details?.single()?.assignmentId)
@@ -776,3 +789,5 @@ private fun MockRequestHandleScope.respondHtml(body: String) =
         status = HttpStatusCode.OK,
         headers = headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString()),
     )
+
+private val FIXED_JUDGE_NOW = LocalDateTime.parse("2026-05-01T12:00:00")
