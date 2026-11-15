@@ -568,16 +568,10 @@ private fun JsonObject.string(name: String): String? =
 
 private fun JsonObject.int(name: String): Int? = this[name]?.jsonPrimitive?.intOrNull
 
-private fun isLocalEvaluationSessionExpired(response: HttpResponse, body: String): Boolean {
-  if (response.status == HttpStatusCode.Unauthorized) return true
-  val finalUrl = response.call.request.url.toString()
-  if (localIsSsoUrl(finalUrl)) return true
-  val trimmed = body.trimStart()
-  if (
-      trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
-          trimmed.startsWith("<html", ignoreCase = true)
-  ) {
-    return body.contains("input name=\"execution\"") || body.contains("统一身份认证", ignoreCase = true)
-  }
-  return false
-}
+private fun isLocalEvaluationSessionExpired(response: HttpResponse, body: String): Boolean =
+    LocalLoginPageDetector.isSessionExpired(
+        status = response.status,
+        finalUrl = response.call.request.url.toString(),
+        body = body,
+        strict = true,
+    )

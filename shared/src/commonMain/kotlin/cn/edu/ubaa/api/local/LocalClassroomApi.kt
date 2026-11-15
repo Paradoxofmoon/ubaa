@@ -93,20 +93,14 @@ internal class LocalClassroomApiBackend : ClassroomApiBackend {
   }
 }
 
-private fun isLocalClassroomSessionExpired(response: HttpResponse, body: String): Boolean {
-  if (response.status == HttpStatusCode.Unauthorized) return true
-  val location = response.headers[HttpHeaders.Location]
-  if (localIsSsoUrl(location)) return true
-
-  val trimmed = body.trimStart()
-  if (trimmed.startsWith("<!DOCTYPE html", ignoreCase = true)) {
-    return body.contains("input name=\"execution\"") || body.contains("统一身份认证", ignoreCase = true)
-  }
-  if (trimmed.startsWith("<html", ignoreCase = true)) {
-    return body.contains("input name=\"execution\"") || body.contains("统一身份认证", ignoreCase = true)
-  }
-  return false
-}
+private fun isLocalClassroomSessionExpired(response: HttpResponse, body: String): Boolean =
+    LocalLoginPageDetector.isSessionExpired(
+        status = response.status,
+        finalUrl = response.headers[HttpHeaders.Location]
+            ?: response.call.request.url.toString(),
+        body = body,
+        strict = true,
+    )
 
 private fun HttpRequestBuilder.applyClassroomHeaders() {
   header(HttpHeaders.UserAgent, LOCAL_CLASSROOM_USER_AGENT)

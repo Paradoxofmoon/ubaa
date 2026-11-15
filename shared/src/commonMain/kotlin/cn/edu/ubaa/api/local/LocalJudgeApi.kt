@@ -1088,15 +1088,10 @@ private const val LOCAL_JUDGE_ASSIGNMENT_QUERY_CONCURRENCY = 4
 private const val LOCAL_JUDGE_LIST_TTL_MILLIS = 5 * 60 * 1000L
 private const val LOCAL_JUDGE_DETAIL_TTL_MILLIS = 2 * 60 * 1000L
 
-private fun isLocalJudgeSessionExpired(response: HttpResponse, body: String): Boolean {
-  if (response.status == HttpStatusCode.Unauthorized) return true
-  if (localIsSsoUrl(response.call.request.url.toString())) return true
-  val trimmed = body.trimStart()
-  if (
-      trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
-          trimmed.startsWith("<html", ignoreCase = true)
-  ) {
-    return body.contains("input name=\"execution\"") || body.contains("统一身份认证", ignoreCase = true)
-  }
-  return false
-}
+private fun isLocalJudgeSessionExpired(response: HttpResponse, body: String): Boolean =
+    LocalLoginPageDetector.isSessionExpired(
+        status = response.status,
+        finalUrl = response.call.request.url.toString(),
+        body = body,
+        strict = true,
+    )

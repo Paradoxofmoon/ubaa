@@ -889,15 +889,12 @@ internal class LocalUserServiceBackend : UserServiceBackend {
     }
   }
 
-  private fun isUcSessionExpired(response: HttpResponse, body: String): Boolean {
-    if (response.status == HttpStatusCode.Unauthorized) return true
-    if (localIsSsoUrl(response.call.request.url.toString())) return true
-    val trimmed = body.trimStart()
-    return trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
-        trimmed.startsWith("<html", ignoreCase = true) ||
-        body.contains("input name=\"execution\"") ||
-        body.contains("统一身份认证", ignoreCase = true)
-  }
+  private fun isUcSessionExpired(response: HttpResponse, body: String): Boolean =
+      LocalLoginPageDetector.isSessionExpired(
+          status = response.status,
+          finalUrl = response.call.request.url.toString(),
+          body = body,
+      )
 }
 
 /**

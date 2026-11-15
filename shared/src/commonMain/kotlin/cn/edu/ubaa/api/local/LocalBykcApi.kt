@@ -759,18 +759,7 @@ private fun isBykcLoginRedirect(
     status: HttpStatusCode,
     finalUrl: String,
     body: String,
-): Boolean {
-  if (status == HttpStatusCode.Unauthorized) return true
-  if (localIsSsoUrl(finalUrl)) return true
-  val trimmed = body.trimStart()
-  if (
-      trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
-          trimmed.startsWith("<html", ignoreCase = true)
-  ) {
-    return body.contains("input name=\"execution\"") || body.contains("统一身份认证", ignoreCase = true)
-  }
-  return false
-}
+): Boolean = LocalLoginPageDetector.isSessionExpired(status, finalUrl, body, strict = true)
 
 private class LocalBykcException(message: String) : Exception(message)
 

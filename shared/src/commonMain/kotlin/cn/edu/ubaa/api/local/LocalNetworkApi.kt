@@ -136,13 +136,13 @@ internal class LocalNetworkApiBackend : NetworkApiBackend {
     return primitive.contentOrNull == "0"
   }
 
-  private fun isNetworkSessionExpired(response: HttpResponse, body: String): Boolean {
-    if (response.status == HttpStatusCode.Unauthorized) return true
-    if (localIsSsoUrl(response.call.request.url.toString())) return true
-    val trimmed = body.trimStart()
-    return trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) &&
-        (body.contains("input name=\"execution\"") || body.contains("统一身份认证", ignoreCase = true))
-  }
+  private fun isNetworkSessionExpired(response: HttpResponse, body: String): Boolean =
+      LocalLoginPageDetector.isSessionExpired(
+          status = response.status,
+          finalUrl = response.call.request.url.toString(),
+          body = body,
+          strict = true,
+      )
 
   private fun extractTrafficData(html: String): TrafficData {
     val free = extractSectionNumbers(html, "免费流量")

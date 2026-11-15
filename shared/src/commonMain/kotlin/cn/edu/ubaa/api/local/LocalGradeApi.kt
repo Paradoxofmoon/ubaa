@@ -109,8 +109,8 @@ internal class LocalGradeApiBackend : GradeApiBackend {
   private fun isLocalScoreSessionExpired(response: HttpResponse, body: String): Boolean {
     if (response.status == HttpStatusCode.Unauthorized) return true
     if (localIsSsoUrl(response.call.request.url.toString())) return true
-    return body.contains("input name=\"execution\"", ignoreCase = true) ||
-        body.contains("统一身份认证", ignoreCase = true)
+    // 成绩接口可能返回不带 DOCTYPE 的片段，只看登录表单特征。
+    return LocalLoginPageDetector.hasLoginMarker(body)
   }
 
   private companion object {

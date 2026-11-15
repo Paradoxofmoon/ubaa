@@ -367,17 +367,12 @@ internal class LocalCardApiBackend : CardApiBackend {
   }
 
   private suspend fun checkCcpaySession(response: HttpResponse, body: String) {
-    if (response.status == HttpStatusCode.Unauthorized) {
-      throw resolveLocalBusinessAuthenticationFailure("card_error")
-    }
-    if (localIsSsoUrl(response.call.request.url.toString())) {
-      throw resolveLocalBusinessAuthenticationFailure("card_error")
-    }
-    val trimmed = body.trimStart()
     if (
-        trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
-            trimmed.startsWith("<html", ignoreCase = true) ||
-            body.contains("统一身份认证", ignoreCase = true)
+        LocalLoginPageDetector.isSessionExpired(
+            status = response.status,
+            finalUrl = response.call.request.url.toString(),
+            body = body,
+        )
     ) {
       throw resolveLocalBusinessAuthenticationFailure("card_error")
     }
@@ -426,15 +421,12 @@ internal class LocalCardApiBackend : CardApiBackend {
     return Result.success(payload.data)
   }
 
-  private fun isCardSessionExpired(response: HttpResponse, body: String): Boolean {
-    if (response.status == HttpStatusCode.Unauthorized) return true
-    if (localIsSsoUrl(response.call.request.url.toString())) return true
-    val trimmed = body.trimStart()
-    return trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
-        trimmed.startsWith("<html", ignoreCase = true) ||
-        body.contains("input name=\"execution\"") ||
-        body.contains("统一身份认证", ignoreCase = true)
-  }
+  private fun isCardSessionExpired(response: HttpResponse, body: String): Boolean =
+      LocalLoginPageDetector.isSessionExpired(
+          status = response.status,
+          finalUrl = response.call.request.url.toString(),
+          body = body,
+      )
 }
 
 /** JsonElement 安全转为 JsonObject，非对象（含 null）返回 null。 */

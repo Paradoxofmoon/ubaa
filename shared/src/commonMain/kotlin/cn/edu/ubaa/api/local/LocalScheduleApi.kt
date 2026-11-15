@@ -298,18 +298,8 @@ internal fun isLocalByxtSessionExpired(response: HttpResponse, body: String): Bo
     classifyLocalUndergradResponse(response.status, response.call.request.url.toString(), body) !=
         LocalUndergradPortalProbeResult.UNDERGRAD_READY
 
-private fun isLocalSsoRedirect(status: HttpStatusCode, finalUrl: String, body: String): Boolean {
-  if (status == HttpStatusCode.Unauthorized) return true
-  if (localIsSsoUrl(finalUrl)) return true
-  val trimmed = body.trimStart()
-  if (trimmed.startsWith("<!DOCTYPE html", ignoreCase = true)) {
-    return body.contains("input name=\"execution\"") || body.contains("统一身份认证", ignoreCase = true)
-  }
-  if (trimmed.startsWith("<html", ignoreCase = true)) {
-    return body.contains("input name=\"execution\"") || body.contains("统一身份认证", ignoreCase = true)
-  }
-  return false
-}
+private fun isLocalSsoRedirect(status: HttpStatusCode, finalUrl: String, body: String): Boolean =
+    LocalLoginPageDetector.isSessionExpired(status, finalUrl, body, strict = true)
 
 internal fun localBusinessApiException(
     code: String,
