@@ -7,8 +7,29 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import cn.edu.ubaa.api.network.platformLog
+
+/**
+ * 把 weixin:// / alipays:// 等自定义 scheme 交给系统唤起。
+ *
+ * 之前这里用 `runCatching {}` 静默吞掉异常，导致「点支付没反应」时完全没有线索；现在失败会打日志。
+ */
+private fun launchScheme(context: android.content.Context, target: String): Boolean =
+    runCatching {
+          val intent =
+              Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          context.startActivity(intent)
+        }
+        .onFailure {
+          platformLog(
+              "PAY",
+              "startActivity 失败: ${it::class.simpleName} ${it.message} target=${target.take(120)}",
+          )
+        }
+        .isSuccess
 
 @Composable
 actual fun InAppWebView(
@@ -23,12 +44,19 @@ actual fun InAppWebView(
     userAgentOverride: String?,
     enableMobileViewport: Boolean,
 ) {
+  // window.open 出来的子 WebView 必须被持有，否则会被 GC，支付中间页直接白屏。
+  val popups = remember { mutableListOf<WebView>() }
+
   AndroidView(
       factory = { context ->
         WebView(context).apply {
           settings.javaScriptEnabled = true
           settings.domStorageEnabled = true
           settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+          // 支付收银台常用 window.open / target=_blank 打开支付中间页；不开多窗口支持时
+          // 这类跳转会被 WebView 静默丢弃（表现为「页面显示了，但一直跳不到微信」）。
+          settings.setSupportMultipleWindows(true)
+          settings.javaScriptCanOpenWindowsAutomatically = true
           // 关键：允许第三方 Cookie(跨域请求带 cookie)，否则收银台 socket(rmc.cc-pay.cn)
           // 等跨域请求无会话，被拒为 CORS/network error，导致 Angular 初始化/渲染不完整。
           runCatching {
@@ -96,6 +124,59 @@ actual fun InAppWebView(
                   result?.confirm()
                   return true
                 }
+
+                /**
+                 * 支付收银台常用 `window.open()` / `target=_blank` 打开支付中间页（微信 H5 支付就是这样）。
+                 * 不实现本回调时，这类弹窗会被 WebView 直接丢弃：页面看起来正常，但永远不会触发
+                 * `weixin://`，表现就是「显示了跳转，却跳不到微信」。
+                 */
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: android.os.Message?,
+                ): Boolean {
+                  val parent = view ?: return false
+                  val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                  platformLog("PAY", "window.open 拦截 dialog=$isDialog gesture=$isUserGesture")
+                  val popup =
+                      WebView(parent.context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(true)
+                        settings.mixedContentMode =
+                            android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        webViewClient =
+                            object : WebViewClient() {
+                              override fun shouldOverrideUrlLoading(
+                                  v: WebView,
+                                  request: WebResourceRequest,
+                              ): Boolean {
+                                val target = request.url.toString()
+                                val isHttp =
+                                    target.startsWith("http://") ||
+                                        target.startsWith("https://")
+                                if (!isHttp) {
+                                  platformLog("PAY", "popup scheme: ${target.take(160)}")
+                                  launchScheme(v.context, target)
+                                  return true
+                                }
+                                return super.shouldOverrideUrlLoading(v, request)
+                              }
+
+                              override fun onPageFinished(v: WebView, url: String) {
+                                platformLog("PAY", "popup 载入完成: ${url.take(160)}")
+                              }
+                            }
+                        webChromeClient = android.webkit.WebChromeClient()
+                      }
+                  // 必须持有引用，否则弹窗 WebView 会被回收，支付中间页直接白屏。
+                  popups += popup
+                  transport.webView = popup
+                  resultMsg.sendToTarget()
+                  return true
+                }
               }
 
           webViewClient =
@@ -140,12 +221,8 @@ actual fun InAppWebView(
                     // 截获 weixin:// / alipays:// 等自定义 scheme，交给系统 Intent 唤起支付 App
                     val handled = onSchemeUrl?.invoke(target) ?: false
                     if (!handled) {
-                      runCatching {
-                        val intent =
-                            Intent(Intent.ACTION_VIEW, Uri.parse(target))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                      }
+                      platformLog("PAY", "shouldOverrideUrlLoading scheme: ${target.take(160)}")
+                      launchScheme(context, target)
                     }
                     return true
                   }
