@@ -88,49 +88,6 @@ import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
-/** 应用程序所有的屏幕页面定义。 */
-enum class AppScreen {
-  HOME,
-  REGULAR,
-  ADVANCED,
-  MY,
-  SETTINGS,
-  ABOUT,
-  SCHEDULE,
-  EXAM,
-  GRADE,
-  COURSE_DETAIL,
-  BYKC_HOME,
-  BYKC_COURSES,
-  BYKC_DETAIL,
-  BYKC_CHOSEN,
-  BYKC_STATISTICS,
-  SIGNIN,
-  CGYY_HOME,
-  CGYY_RESERVE_PICKER,
-  CGYY_RESERVE_FORM,
-  CGYY_ORDERS,
-  CGYY_LOCK_CODE,
-  CGYY_WEBVIEW_RESERVE,
-  SPORT_HOME,
-  BUS_HOME,
-  CLASSROOM_QUERY,
-  EVALUATION,
-  SPOC_ASSIGNMENTS,
-  SPOC_ASSIGNMENT_DETAIL,
-  JUDGE_ASSIGNMENTS,
-  JUDGE_ASSIGNMENT_DETAIL,
-  LIBBOOK_HOME,
-  LIBBOOK_RESERVE,
-  LIBBOOK_BOOKINGS,
-  CARD,
-  NETWORK,
-  ZFW,
-  ELECTRICITY,
-  YGDK_HOME,
-  YGDK_FORM,
-}
-
 /**
  * 主界面支架组件。 整合了侧边栏、顶部栏、底部导航栏以及各业务模块的屏幕切换。 负责协调 ViewModel 的初始化和导航状态的分发。
  *
@@ -157,20 +114,10 @@ fun MainAppScreen(
   // 普通/高级功能列表的滚动位置（独立于 Screen 生命周期保存，避免返回后重置到顶部）
   val regularGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
   val advancedGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
-  val cgyyScreens = remember {
-    setOf(
-        AppScreen.CGYY_HOME,
-        AppScreen.CGYY_RESERVE_PICKER,
-        AppScreen.CGYY_RESERVE_FORM,
-        AppScreen.CGYY_ORDERS,
-        AppScreen.CGYY_LOCK_CODE,
-    )
-  }
-  val ygdkScreens = remember { setOf(AppScreen.YGDK_HOME, AppScreen.YGDK_FORM) }
-  val sportScreens = remember { setOf(AppScreen.SPORT_HOME) }
-  val libBookScreens = remember {
-    setOf(AppScreen.LIBBOOK_HOME, AppScreen.LIBBOOK_RESERVE, AppScreen.LIBBOOK_BOOKINGS)
-  }
+  val cgyyScreens = AppScreenGroups.cgyy
+  val ygdkScreens = AppScreenGroups.ygdk
+  val sportScreens = AppScreenGroups.sport
+  val libBookScreens = AppScreenGroups.libBook
 
   var selectedBottomTab by remember { mutableStateOf(BottomNavTab.HOME) }
   var showSidebar by remember { mutableStateOf(false) }
@@ -438,6 +385,30 @@ fun MainAppScreen(
     startHomeBootstrap(forceRefresh = true)
   }
 
+  // 屏幕 → 数据加载的映射集中在 ScreenDataHooks，这里只组装依赖
+  val screenDataDeps =
+      ScreenDataDeps(
+          homeEnter = { startHomeBootstrap() },
+          homeRefresh = { startHomeBootstrap(forceRefresh = true) },
+          balanceAlert = balanceAlertViewModel,
+          schedule = scheduleViewModel,
+          exam = examViewModel,
+          grade = gradeViewModel,
+          bykc = bykcViewModel,
+          bykcAllCourses = { bykcCourseFilters.requiresAllCourses() },
+          signin = signinViewModel,
+          cgyy = cgyyViewModel,
+          sport = sportViewModel,
+          bus = busViewModel,
+          evaluation = evaluationViewModel,
+          spoc = spocViewModel,
+          judge = judgeViewModel,
+          libBook = libBookViewModel,
+          card = cardViewModel,
+          campusNet = campusNetViewModel,
+          ygdk = ygdkViewModel,
+      )
+
   fun updateBykcCourseFilters(newFilters: BykcCourseFilters) {
     val shouldReloadCourses =
         bykcCourseFilters.requiresAllCourses() != newFilters.requiresAllCourses()
@@ -653,47 +624,7 @@ fun MainAppScreen(
     cardViewModel?.resetLoadedState()
     campusNetViewModel?.resetLoadedState()
     // 刷新当前页面数据
-    when (currentScreen) {
-      AppScreen.HOME -> {
-        startHomeBootstrap(forceRefresh = true)
-        balanceAlertViewModel?.checkOnHomeEntered()
-      }
-      AppScreen.SCHEDULE -> scheduleViewModel.ensureScheduleLoaded(forceRefresh = true)
-      AppScreen.EXAM -> examViewModel?.ensureLoaded(forceRefresh = true)
-      AppScreen.GRADE -> gradeViewModel?.ensureLoaded(forceRefresh = true)
-      AppScreen.BYKC_COURSES -> {
-        bykcViewModel.ensureProfileLoaded(forceRefresh = true)
-        bykcViewModel.ensureCoursesLoaded(
-            includeExpired = bykcCourseFilters.requiresAllCourses(),
-            forceRefresh = true,
-        )
-      }
-      AppScreen.BYKC_CHOSEN -> bykcViewModel.ensureChosenCoursesLoaded(forceRefresh = true)
-      AppScreen.BYKC_STATISTICS -> bykcViewModel.ensureStatisticsLoaded(forceRefresh = true)
-      AppScreen.SIGNIN -> signinViewModel.ensureTodayLoaded(forceRefresh = true)
-      AppScreen.CGYY_HOME,
-      AppScreen.CGYY_RESERVE_PICKER,
-      AppScreen.CGYY_RESERVE_FORM -> cgyyViewModel?.ensureInitialDataLoaded(forceRefresh = true)
-      AppScreen.CGYY_ORDERS -> {
-        cgyyViewModel?.ensureInitialDataLoaded(forceRefresh = true)
-        cgyyViewModel?.ensureOrdersLoaded(forceRefresh = true)
-      }
-      AppScreen.SPORT_HOME -> sportViewModel?.ensureInitialDataLoaded(forceRefresh = true)
-      AppScreen.BUS_HOME -> busViewModel?.loadInitialData(forceRefresh = true)
-      AppScreen.EVALUATION -> evaluationViewModel?.ensureLoaded(forceRefresh = true)
-      AppScreen.SPOC_ASSIGNMENTS -> spocViewModel.ensureAssignmentsLoaded(forceRefresh = true)
-      AppScreen.JUDGE_ASSIGNMENTS -> judgeViewModel.ensureAssignmentsLoaded(forceRefresh = true)
-      AppScreen.LIBBOOK_HOME,
-      AppScreen.LIBBOOK_RESERVE -> libBookViewModel?.ensureInitialLoaded(forceRefresh = true)
-      AppScreen.LIBBOOK_BOOKINGS -> libBookViewModel?.ensureBookingsLoaded(forceRefresh = true)
-      AppScreen.CARD -> cardViewModel?.ensureLoaded(forceRefresh = true)
-      AppScreen.NETWORK,
-      AppScreen.ZFW -> campusNetViewModel?.refreshTraffic()
-      AppScreen.ELECTRICITY -> Unit
-      AppScreen.YGDK_HOME,
-      AppScreen.YGDK_FORM -> ygdkViewModel?.ensureLoaded(forceRefresh = true)
-      else -> Unit
-    }
+    onRefreshScreen(currentScreen, screenDataDeps)
   }
 
   // Don't clear a manual refresh until we've observed real loading at least once.
@@ -717,52 +648,7 @@ fun MainAppScreen(
     if (currentScreen != AppScreen.HOME) {
       homeBootstrapCoordinator.cancel()
     }
-    when (currentScreen) {
-      AppScreen.HOME -> {
-        startHomeBootstrap()
-        balanceAlertViewModel?.checkOnHomeEntered()
-      }
-      AppScreen.SCHEDULE -> scheduleViewModel.ensureScheduleLoaded()
-      AppScreen.EXAM -> examViewModel?.ensureLoaded()
-      AppScreen.GRADE -> gradeViewModel?.ensureLoaded()
-      AppScreen.BYKC_COURSES -> {
-        bykcViewModel.ensureProfileLoaded()
-        bykcViewModel.ensureCoursesLoaded(includeExpired = bykcCourseFilters.requiresAllCourses())
-      }
-      AppScreen.BYKC_CHOSEN -> bykcViewModel.ensureChosenCoursesLoaded()
-      AppScreen.BYKC_STATISTICS -> bykcViewModel.ensureStatisticsLoaded()
-      AppScreen.SIGNIN -> signinViewModel.ensureTodayLoaded()
-      AppScreen.CGYY_HOME,
-      AppScreen.CGYY_RESERVE_PICKER,
-      AppScreen.CGYY_RESERVE_FORM -> {
-        cgyyViewModel?.ensureInitialDataLoaded()
-      }
-      AppScreen.CGYY_ORDERS -> {
-        cgyyViewModel?.ensureInitialDataLoaded()
-        cgyyViewModel?.ensureOrdersLoaded()
-      }
-      AppScreen.CGYY_LOCK_CODE -> {
-        cgyyViewModel?.ensureInitialDataLoaded()
-        cgyyViewModel?.ensureLockCodeLoaded(forceRefresh = true)
-      }
-      AppScreen.SPORT_HOME -> sportViewModel?.ensureInitialDataLoaded()
-      AppScreen.BUS_HOME -> busViewModel?.loadInitialData()
-      AppScreen.EVALUATION -> evaluationViewModel?.ensureLoaded()
-      AppScreen.SPOC_ASSIGNMENTS,
-      AppScreen.SPOC_ASSIGNMENT_DETAIL -> spocViewModel.ensureAssignmentsLoaded()
-      AppScreen.JUDGE_ASSIGNMENTS,
-      AppScreen.JUDGE_ASSIGNMENT_DETAIL -> judgeViewModel.ensureAssignmentsLoaded()
-      AppScreen.LIBBOOK_HOME,
-      AppScreen.LIBBOOK_RESERVE -> libBookViewModel?.ensureInitialLoaded()
-      AppScreen.LIBBOOK_BOOKINGS -> libBookViewModel?.ensureBookingsLoaded()
-      AppScreen.CARD -> cardViewModel?.ensureLoaded()
-      AppScreen.NETWORK,
-      AppScreen.ZFW -> Unit
-      AppScreen.ELECTRICITY -> Unit
-      AppScreen.YGDK_HOME,
-      AppScreen.YGDK_FORM -> ygdkViewModel?.ensureLoaded()
-      else -> Unit
-    }
+    onEnterScreen(currentScreen, screenDataDeps)
   }
 
   LaunchedEffect(currentScreen, signinUiState.signinResult) {
@@ -774,48 +660,7 @@ fun MainAppScreen(
     }
   }
 
-  val screenTitle =
-      when (currentScreen) {
-        AppScreen.HOME -> "首页"
-        AppScreen.REGULAR -> "普通功能"
-        AppScreen.ADVANCED -> "高级功能"
-        AppScreen.MY -> "我的"
-        AppScreen.SETTINGS -> "设置"
-        AppScreen.ABOUT -> "关于"
-        AppScreen.SCHEDULE -> "课程表"
-        AppScreen.EXAM -> "考试查询"
-        AppScreen.GRADE -> gradeUiState.selectedTerm?.itemName ?: "成绩查询"
-        AppScreen.COURSE_DETAIL -> "课程详情"
-        AppScreen.BYKC_HOME -> "博雅课程"
-        AppScreen.BYKC_COURSES -> "选择课程"
-        AppScreen.BYKC_DETAIL -> "课程详情"
-        AppScreen.BYKC_CHOSEN -> "我的课程"
-        AppScreen.BYKC_STATISTICS -> "课程统计"
-        AppScreen.SIGNIN -> "课程签到"
-        AppScreen.CGYY_HOME -> "研讨室预约"
-        AppScreen.CGYY_RESERVE_PICKER -> "预约研讨室"
-        AppScreen.CGYY_RESERVE_FORM -> "填写预约信息"
-        AppScreen.CGYY_ORDERS -> "我的预约"
-        AppScreen.CGYY_LOCK_CODE -> "查看密码"
-        AppScreen.CGYY_WEBVIEW_RESERVE -> "网页预约场馆"
-        AppScreen.SPORT_HOME -> "场馆预约"
-        AppScreen.BUS_HOME -> "智慧校车"
-        AppScreen.CLASSROOM_QUERY -> "空教室查询"
-        AppScreen.EVALUATION -> "自动评教"
-        AppScreen.SPOC_ASSIGNMENTS -> "SPOC作业"
-        AppScreen.SPOC_ASSIGNMENT_DETAIL -> "作业详情"
-        AppScreen.JUDGE_ASSIGNMENTS -> "希冀作业"
-        AppScreen.JUDGE_ASSIGNMENT_DETAIL -> "作业详情"
-        AppScreen.LIBBOOK_HOME -> "图书馆座位"
-        AppScreen.LIBBOOK_RESERVE -> "预约座位"
-        AppScreen.LIBBOOK_BOOKINGS -> "我的座位预约"
-        AppScreen.CARD -> "校园卡"
-        AppScreen.NETWORK -> "校园网"
-        AppScreen.ZFW -> "校园网"
-        AppScreen.ELECTRICITY -> "电费充值"
-        AppScreen.YGDK_HOME -> "阳光打卡"
-        AppScreen.YGDK_FORM -> "新增打卡"
-      }
+  val screenTitle = appScreenTitle(currentScreen, gradeUiState.selectedTerm?.itemName)
 
   Box(modifier = modifier.fillMaxSize()) {
     BackHandlerCompat(enabled = showSidebar || navController.navStack.size > 1) {
@@ -823,11 +668,9 @@ fun MainAppScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-      val isRootScreen =
-          currentScreen in listOf(AppScreen.HOME, AppScreen.REGULAR, AppScreen.ADVANCED)
+      val isRootScreen = currentScreen in AppScreenGroups.root
       // 全屏网页屏不显示全局 AppTopBar（避免与 WebView 自带返回键重叠、并让网页全屏展示）
-      val hideGlobalTopBar =
-          currentScreen == AppScreen.SCHEDULE || currentScreen == AppScreen.CGYY_WEBVIEW_RESERVE
+      val hideGlobalTopBar = currentScreen in AppScreenGroups.fullScreen
       val showGlobalTopBar = !hideGlobalTopBar
       if (showGlobalTopBar) {
         AppTopBar(
