@@ -46,6 +46,9 @@ import cn.edu.ubaa.model.dto.CgyySlotStatusDto
 import cn.edu.ubaa.model.dto.CgyySpaceAvailabilityDto
 import cn.edu.ubaa.model.dto.CgyyTimeSlotDto
 import cn.edu.ubaa.model.dto.CgyyVenueSiteDto
+import cn.edu.ubaa.ui.common.components.InlineNotice
+import cn.edu.ubaa.ui.common.components.LoadingBlock
+import cn.edu.ubaa.ui.common.components.NoticeKind
 import cn.edu.ubaa.ui.common.util.BackHandlerCompat
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
@@ -89,22 +92,17 @@ fun SportScreen(
       Column(modifier = Modifier.fillMaxSize()) {
         when {
           uiState.isInitialLoading && uiState.sites.isEmpty() ->
-              Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+              Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                LoadingBlock(text = "正在加载场馆…")
               }
           initialError != null && uiState.sites.isEmpty() ->
-              Column(
-                  modifier = Modifier.fillMaxSize().padding(16.dp),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  verticalArrangement = Arrangement.Center,
-              ) {
-                Text(
-                    initialError,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
+              Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                InlineNotice(
+                    kind = NoticeKind.Error,
+                    text = initialError,
+                    actionLabel = "重试",
+                    onAction = viewModel::loadInitialData,
                 )
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = viewModel::loadInitialData) { Text("重试") }
               }
           else -> {
             // 抢场预选入口：提前预选第 4 天，开抢日自动锁定/降级
@@ -161,12 +159,9 @@ fun SportScreen(
             )
 
             uiState.actionMessage?.let { msg ->
-              Text(
-                  msg,
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                  color = MaterialTheme.colorScheme.error,
-                  style = MaterialTheme.typography.bodySmall,
-              )
+              Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                InlineNotice(kind = NoticeKind.Warning, text = msg)
+              }
             }
 
             SportCompanionEntry(

@@ -126,9 +126,8 @@ actual fun InAppWebView(
                 }
 
                 /**
-                 * 支付收银台常用 `window.open()` / `target=_blank` 打开支付中间页（微信 H5 支付就是这样）。
-                 * 不实现本回调时，这类弹窗会被 WebView 直接丢弃：页面看起来正常，但永远不会触发
-                 * `weixin://`，表现就是「显示了跳转，却跳不到微信」。
+                 * 支付收银台常用 `window.open()` / `target=_blank` 打开支付中间页（微信 H5 支付就是这样）。 不实现本回调时，这类弹窗会被
+                 * WebView 直接丢弃：页面看起来正常，但永远不会触发 `weixin://`，表现就是「显示了跳转，却跳不到微信」。
                  */
                 override fun onCreateWindow(
                     view: WebView?,
@@ -155,8 +154,7 @@ actual fun InAppWebView(
                               ): Boolean {
                                 val target = request.url.toString()
                                 val isHttp =
-                                    target.startsWith("http://") ||
-                                        target.startsWith("https://")
+                                    target.startsWith("http://") || target.startsWith("https://")
                                 if (!isHttp) {
                                   platformLog("PAY", "popup scheme: ${target.take(160)}")
                                   launchScheme(v.context, target)

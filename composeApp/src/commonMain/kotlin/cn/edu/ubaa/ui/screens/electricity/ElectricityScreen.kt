@@ -11,11 +11,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.network.DebugFileSink
 import cn.edu.ubaa.api.network.platformLog
+import cn.edu.ubaa.ui.common.components.EmptyState
+import cn.edu.ubaa.ui.common.components.InfoRow
+import cn.edu.ubaa.ui.common.components.InlineNotice
+import cn.edu.ubaa.ui.common.components.LoadingBlock
+import cn.edu.ubaa.ui.common.components.NoticeKind
+import cn.edu.ubaa.ui.common.components.PageSection
+import cn.edu.ubaa.ui.common.components.PayLaunchPhase
+import cn.edu.ubaa.ui.common.components.classifyPayDiagnostic
+import cn.edu.ubaa.ui.common.components.payLaunchNotice
 import cn.edu.ubaa.ui.common.util.formatMoney
 import cn.edu.ubaa.ui.common.util.rememberPayOpener
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
@@ -48,42 +56,42 @@ fun ElectricityScreen(
 
   val cashierUrl = uiState.pendingCashierUrl
   val channel = uiState.pendingChannel
-  var payStatus by
+  var payPhase by
       remember(cashierUrl) {
-        mutableStateOf<String?>(if (cashierUrl != null) "正在拉起支付..." else null)
+        mutableStateOf(if (cashierUrl != null) PayLaunchPhase.Launching else PayLaunchPhase.Idle)
       }
-  // 诊断序列落盘（/data/user/0/cn.edu.ubaa/cache/ubaa_debug/elec_pay_status.txt），
-  // 页面加载/自动点击/唤起 scheme 全程可查，方便 adb pull 定位支付失败。
   val payLog = remember { StringBuilder() }
-  // 支付登录态失效：收银台被重定向到 pass.cc-pay.cn 登录页（校园支付 SSO 会话不可用）。
-  // 学校统一身份认证故障时必然出现，此时 App 内无法完成支付，引导改走微信小程序。
   var payLoginRequired by remember(cashierUrl) { mutableStateOf(false) }
   val openPayScheme = rememberPayOpener()
-  // 与校园卡一致的隐藏 WebView：加载真实收银台页并注入 JS 自动点支付渠道，唤起支付 App。
+
+  // 隐藏 WebView 负责加载收银台并自动点支付渠道；技术细节只落文件与日志，不再糊到用户界面上。
   if (cashierUrl != null) {
     SchemeTriggerWebView(
         cashierUrl = cashierUrl,
         channel = channel ?: "wx",
         onDiagnose = { msg ->
-          payStatus = msg
           platformLog("ELECPAY", msg)
+          if (payLog.length < 4000) payLog.append(msg).append('\n')
+          DebugFileSink.write("elec_pay_status.txt", payLog.toString())
+          classifyPayDiagnostic(msg)?.let { payPhase = it }
           if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
             payLoginRequired = true
           }
-          if (payLog.length < 4000) payLog.append(msg).append('\n')
-          DebugFileSink.write("elec_pay_status.txt", payLog.toString())
         },
-        onConsumed = onClearPendingPay,
+        onConsumed = {
+          payPhase = PayLaunchPhase.Idle
+          onClearPendingPay()
+        },
     )
   }
 
-  Box(modifier = modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      TabRow(selectedTabIndex = selectedTab) {
-        Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("电表查询") })
-        Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("电费缴费") })
-      }
+  Column(modifier = modifier.fillMaxSize()) {
+    TabRow(selectedTabIndex = selectedTab) {
+      Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("用电查询") })
+      Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("电费缴费") })
+    }
 
+    Box(Modifier.weight(1f)) {
       when (selectedTab) {
         0 ->
             QueryPanel(
@@ -114,26 +122,14 @@ fun ElectricityScreen(
       }
     }
 
-    // 支付唤起状态/诊断提示
-    payStatus?.let { status ->
-      Card(
-          modifier =
-              Modifier.align(Alignment.TopCenter)
-                  .fillMaxWidth()
-                  .padding(top = 16.dp, start = 12.dp, end = 12.dp),
-          colors =
-              CardDefaults.cardColors(
-                  containerColor = MaterialTheme.colorScheme.secondaryContainer
-              ),
-      ) {
-        Text(
-            text = status,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-      }
-    }
+    PayStatusTray(
+        phase = payPhase,
+        channel = channel,
+        onDismiss = {
+          payPhase = PayLaunchPhase.Idle
+          onClearPendingPay()
+        },
+    )
   }
 
   // 校园支付登录态失效（学校统一身份认证故障）→ 引导改走微信小程序完成缴费
@@ -159,6 +155,26 @@ fun ElectricityScreen(
   }
 }
 
+/** 底部支付状态条：把「正在拉起微信 / 已唤起 / 未成功」做成一条明确的进度反馈。 */
+@Composable
+private fun PayStatusTray(
+    phase: PayLaunchPhase,
+    channel: String?,
+    onDismiss: () -> Unit,
+) {
+  val notice = payLaunchNotice(phase, channel) ?: return
+  Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+      InlineNotice(
+          kind = notice.kind,
+          text = notice.text,
+          actionLabel = notice.actionLabel,
+          onAction = onDismiss,
+      )
+    }
+  }
+}
+
 /** 微信「北京航空航天大学」小程序 AppID（电费缴费等服务的官方入口）。 */
 private const val BUAA_MINI_PROGRAM_APPID = "wxf68a40a9f57c8f3f"
 
@@ -177,28 +193,19 @@ private fun QueryPanel(
 ) {
   Column(
       modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    Text("用电查询", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    Text(
-        "依次选择校区、楼宇、楼层、房间与电表，定位购电表号。",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-
-    when {
-      uiState.isLoadingTree -> {
-        CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-      }
-      uiState.error != null && uiState.meters.isEmpty() -> {
-        Text(
-            uiState.error ?: "数据加载失败",
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Button(onClick = onRetry) { Text("重试") }
-      }
-      else -> {
+    if (uiState.isLoadingTree) {
+      LoadingBlock(text = "正在加载楼宇数据…")
+    } else if (uiState.error != null && uiState.meters.isEmpty()) {
+      InlineNotice(
+          kind = NoticeKind.Error,
+          text = uiState.error,
+          actionLabel = "重试",
+          onAction = onRetry,
+      )
+    } else {
+      PageSection(title = "选择电表", subtitle = "依次选择校区 → 楼宇 → 楼层 → 房间 → 电表") {
         CascadeDropdown(
             label = "校区",
             options = uiState.campuses,
@@ -234,25 +241,19 @@ private fun QueryPanel(
             optionLabel = { "地址: ${it.address} (序列号: ${it.meterNo})" },
             onSelect = onMeterSelect,
         )
+      }
 
-        uiState.selectedMeter?.let { meter ->
-          OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-              Text(
-                  "购电表号：${meter.identityNo}",
-                  style = MaterialTheme.typography.titleMedium,
-                  color = MaterialTheme.colorScheme.primary,
-              )
-              Spacer(Modifier.height(4.dp))
-              Text("地址：${meter.address}", style = MaterialTheme.typography.bodyMedium)
-              Spacer(Modifier.height(12.dp))
-              Button(onClick = onUseMeterForPay, modifier = Modifier.fillMaxWidth()) {
-                Text("用此表号去缴费")
-              }
-            }
-          }
+      uiState.selectedMeter?.let { meter ->
+        PageSection(title = "选中的电表") {
+          InfoRow(label = "购电表号", value = meter.identityNo, emphasize = true)
+          InfoRow(label = "安装地址", value = meter.address)
+          Button(onClick = onUseMeterForPay, modifier = Modifier.fillMaxWidth()) { Text("用此表号去缴费") }
         }
       }
+          ?: EmptyState(
+              title = "还没选电表",
+              description = "选到具体房间后，这里会显示购电表号和地址。",
+          )
     }
   }
 }
@@ -320,109 +321,100 @@ private fun PayPanel(
   var selectedPayWay by remember { mutableStateOf<ElectricityPayWay?>(null) }
   Column(
       modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    Text("电费缴费", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    Text(
-        "输入购电表号查询余额，再输入购电量完成下单。",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-
-    uiState.error?.let { error ->
-      Text(
-          error,
-          color = MaterialTheme.colorScheme.error,
-          style = MaterialTheme.typography.bodyMedium,
+    PageSection(title = "购电表号", subtitle = "输入表号，或点历史记录快速填入") {
+      OutlinedTextField(
+          value = uiState.meterNumber,
+          onValueChange = onMeterNumberChange,
+          label = { Text("购电表号") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth(),
       )
-    }
-
-    OutlinedTextField(
-        value = uiState.meterNumber,
-        onValueChange = onMeterNumberChange,
-        label = { Text("购电表号") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth(),
-    )
-
-    if (uiState.meterHistory.isNotEmpty()) {
-      Text(
-          "历史表号",
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      uiState.meterHistory.forEach { num ->
-        AssistChip(
-            onClick = { onHistorySelect(num) },
-            label = { Text(num) },
-            leadingIcon = {
-              Icon(
-                  LocalAppIcons.current.History,
-                  contentDescription = null,
-                  modifier = Modifier.size(16.dp),
-              )
-            },
-            trailingIcon = {
-              Icon(
-                  LocalAppIcons.current.Close,
-                  contentDescription = "删除",
-                  modifier = Modifier.size(16.dp).clickable { onHistoryRemove(num) },
-              )
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
+      if (uiState.meterHistory.isNotEmpty()) {
+        uiState.meterHistory.forEach { num ->
+          AssistChip(
+              onClick = { onHistorySelect(num) },
+              label = { Text(num) },
+              leadingIcon = {
+                Icon(
+                    LocalAppIcons.current.History,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+              },
+              trailingIcon = {
+                Icon(
+                    LocalAppIcons.current.Close,
+                    contentDescription = "删除",
+                    modifier = Modifier.size(16.dp).clickable { onHistoryRemove(num) },
+                )
+              },
+              modifier = Modifier.fillMaxWidth(),
+          )
+        }
+      }
+      Button(
+          onClick = onQueryMeter,
+          enabled = uiState.meterNumber.isNotBlank() && !uiState.isLoadingMeter,
+          modifier = Modifier.fillMaxWidth(),
+      ) {
+        if (uiState.isLoadingMeter) {
+          CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+          Text("查询电表")
+        }
       }
     }
 
-    Button(
-        onClick = onQueryMeter,
-        enabled = uiState.meterNumber.isNotBlank() && !uiState.isLoadingMeter,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-      if (uiState.isLoadingMeter) {
-        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-      } else {
-        Text("查询电表")
-      }
+    if (uiState.error != null && uiState.meterInfo == null) {
+      InlineNotice(kind = NoticeKind.Error, text = uiState.error)
     }
 
     val info = uiState.meterInfo
-    if (info != null) {
-      MeterInfoCard(info)
+    if (info == null) {
+      EmptyState(
+          title = "先查询一个电表",
+          description = "查到余额后，就能在这里直接选电量、拉起微信完成充值。",
+      )
+      return@Column
+    }
 
-      if (uiState.hasPendingOrder) {
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-          Column(
-              modifier = Modifier.fillMaxWidth().padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
+    PageSection(title = "电表现状") {
+      InfoRow(label = "用电地址", value = info.address ?: "未知")
+      InfoRow(label = "剩余电量", value = "${info.remain} 度", emphasize = true)
+      InfoRow(label = "电价", value = "${info.price} 元/度")
+      InfoRow(label = "读数时间", value = info.readingTime ?: "未知")
+    }
+
+    if (uiState.hasPendingOrder) {
+      PageSection(title = "未完成订单") {
+        InlineNotice(
+            kind = NoticeKind.Warning,
+            text = "这笔充值还没完成，可以先继续支付，或删掉重新下单。",
+        )
+        InfoRow(label = "流水号", value = info.serial.orEmpty().ifBlank { "—" })
+        PayWaySelector(
+            payWays = uiState.payWays,
+            selectedPayWay = selectedPayWay,
+            onSelect = { selectedPayWay = it },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Button(
+              onClick = { selectedPayWay?.let(onContinuePendingPay) },
+              enabled = selectedPayWay != null && !uiState.isSubmitting,
+              modifier = Modifier.weight(1f),
           ) {
-            Text(
-                "存在未完成订单",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            Text("流水号：${info.serial ?: ""}", style = MaterialTheme.typography.bodyMedium)
-            PayWaySelector(
-                payWays = uiState.payWays,
-                selectedPayWay = selectedPayWay,
-                onSelect = { selectedPayWay = it },
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Button(
-                  onClick = { selectedPayWay?.let(onContinuePendingPay) },
-                  enabled = selectedPayWay != null && !uiState.isSubmitting,
-                  modifier = Modifier.weight(1f),
-              ) {
-                Text("继续支付")
-              }
-              OutlinedButton(onClick = onCancelPendingPay, modifier = Modifier.weight(1f)) {
-                Text("删除订单")
-              }
-            }
+            Text("继续支付")
+          }
+          OutlinedButton(onClick = onCancelPendingPay, modifier = Modifier.weight(1f)) {
+            Text("删除订单")
           }
         }
-      } else {
+      }
+    } else {
+      PageSection(title = "购电量与支付") {
         OutlinedTextField(
             value = uiState.power,
             onValueChange = onPowerChange,
@@ -432,16 +424,17 @@ private fun PayPanel(
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "购电量请输入整数，系统会自动按表计倍率调整。",
+            "请输入整数，系统会按表计倍率自动调整实际下发电量。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         if (uiState.computedPower != null && uiState.computedMoney != null) {
-          Text(
-              "下发电量 ${uiState.computedPower} 度 · 支付金额 ¥${formatMoney(uiState.computedMoney)}",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.primary,
+          InfoRow(label = "下发电量", value = "${uiState.computedPower} 度")
+          InfoRow(
+              label = "应付金额",
+              value = "¥${formatMoney(uiState.computedMoney)}",
+              emphasize = true,
           )
         }
 
@@ -466,30 +459,6 @@ private fun PayPanel(
           }
         }
       }
-    }
-  }
-}
-
-@Composable
-private fun MeterInfoCard(info: ElectricityMeterInfo) {
-  OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-      Text("电表信息", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-      info.address?.let { Text("用电地址：$it", style = MaterialTheme.typography.bodyMedium) }
-      Text(
-          "剩余电量：${info.remain} 度",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.primary,
-      )
-      Text("电价：${info.price} 元/度", style = MaterialTheme.typography.bodyMedium)
-      Text(
-          "读数时间：${info.readingTime ?: "未知"}",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
     }
   }
 }

@@ -19,6 +19,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.feature.CardPayWay
+import cn.edu.ubaa.ui.common.components.InlineNotice
+import cn.edu.ubaa.ui.common.components.PayLaunchPhase
+import cn.edu.ubaa.ui.common.components.classifyPayDiagnostic
+import cn.edu.ubaa.ui.common.components.payLaunchNotice
 import cn.edu.ubaa.ui.common.util.formatMoney
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
@@ -40,9 +44,9 @@ fun CardScreen(
 ) {
   val cashierUrl = uiState.pendingCashierUrl
   val channel = uiState.pendingChannel
-  var payStatus by
+  var payPhase by
       remember(cashierUrl) {
-        mutableStateOf<String?>(if (cashierUrl != null) "正在拉起支付..." else null)
+        mutableStateOf(if (cashierUrl != null) PayLaunchPhase.Launching else PayLaunchPhase.Idle)
       }
   // 用户点"确认支付"后，用不可见 WebView 加载真实收银台页(cashier.cc-pay.cn)，
   // 并注入 JS 自动点击用户选定的支付方式(微信/支付宝)，由收银台页 JS 触发 scheme 唤起支付 App。
@@ -51,8 +55,11 @@ fun CardScreen(
         cashierUrl = cashierUrl,
         channel = channel ?: "wx",
         modifier = Modifier.size(1.dp),
-        onDiagnose = { msg -> payStatus = msg },
-        onConsumed = onClearPendingPay,
+        onDiagnose = { msg -> classifyPayDiagnostic(msg)?.let { payPhase = it } },
+        onConsumed = {
+          payPhase = PayLaunchPhase.Idle
+          onClearPendingPay()
+        },
     )
   }
 
@@ -143,9 +150,9 @@ fun CardScreen(
         modifier = Modifier.align(Alignment.TopCenter),
     )
 
-    // 支付唤起状态/诊断提示
-    payStatus?.let { status ->
-      Card(
+    // 支付唤起状态：只给用户三态反馈，技术细节走日志（见 PayLaunchFeedback）
+    payLaunchNotice(payPhase, channel)?.let { notice ->
+      Box(
           modifier =
               Modifier.align(Alignment.TopCenter)
                   .fillMaxWidth()
@@ -153,17 +160,16 @@ fun CardScreen(
                       top = if (uiState.isRefreshing) 64.dp else 16.dp,
                       start = 12.dp,
                       end = 12.dp,
-                  ),
-          colors =
-              CardDefaults.cardColors(
-                  containerColor = MaterialTheme.colorScheme.secondaryContainer
-              ),
+                  )
       ) {
-        Text(
-            text = status,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        InlineNotice(
+            kind = notice.kind,
+            text = notice.text,
+            actionLabel = notice.actionLabel,
+            onAction = {
+              payPhase = PayLaunchPhase.Idle
+              onClearPendingPay()
+            },
         )
       }
     }
