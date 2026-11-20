@@ -95,14 +95,8 @@ fun RegularFeaturesScreen(
           FeatureItem(
               id = "network",
               title = "校园网",
-              description = "查询免费、赠送与计费流量",
+              description = "查剩余流量 · 在线充值",
               icon = LocalAppIcons.current.NetworkWifi,
-          ),
-          FeatureItem(
-              id = "zfw",
-              title = "校园网充值",
-              description = "登录自助服务门户完成缴费充值",
-              icon = LocalAppIcons.current.Paid,
           ),
           FeatureItem(
               id = "electricity",

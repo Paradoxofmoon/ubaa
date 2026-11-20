@@ -65,9 +65,9 @@ import cn.edu.ubaa.ui.screens.libbook.LibBookHomeScreen
 import cn.edu.ubaa.ui.screens.libbook.LibBookReserveScreen
 import cn.edu.ubaa.ui.screens.libbook.LibBookViewModel
 import cn.edu.ubaa.ui.screens.menu.*
-import cn.edu.ubaa.ui.screens.network.NetworkScreen
-import cn.edu.ubaa.ui.screens.network.NetworkUiState
-import cn.edu.ubaa.ui.screens.network.NetworkViewModel
+import cn.edu.ubaa.ui.screens.network.CampusNetScreen
+import cn.edu.ubaa.ui.screens.network.CampusNetUiState
+import cn.edu.ubaa.ui.screens.network.CampusNetViewModel
 import cn.edu.ubaa.ui.screens.schedule.CourseDetailScreen
 import cn.edu.ubaa.ui.screens.schedule.ScheduleScreen
 import cn.edu.ubaa.ui.screens.schedule.ScheduleViewModel
@@ -82,9 +82,6 @@ import cn.edu.ubaa.ui.screens.ygdk.YgdkClockinFormScreen
 import cn.edu.ubaa.ui.screens.ygdk.YgdkHomeScreen
 import cn.edu.ubaa.ui.screens.ygdk.YgdkUiState
 import cn.edu.ubaa.ui.screens.ygdk.YgdkViewModel
-import cn.edu.ubaa.ui.screens.zfw.ZfwScreen
-import cn.edu.ubaa.ui.screens.zfw.ZfwUiState
-import cn.edu.ubaa.ui.screens.zfw.ZfwViewModel
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.delay
@@ -229,13 +226,13 @@ fun MainAppScreen(
       }
   val cardUiState = cardViewModel?.state?.collectAsState()?.value ?: CardUiState()
 
-  val networkViewModel: NetworkViewModel? =
-      if (currentScreen == AppScreen.NETWORK) {
-        viewModel(key = "network") { NetworkViewModel() }
+  val campusNetViewModel: CampusNetViewModel? =
+      if (currentScreen == AppScreen.NETWORK || currentScreen == AppScreen.ZFW) {
+        viewModel(key = "campus-net") { CampusNetViewModel() }
       } else {
         null
       }
-  val networkUiState = networkViewModel?.state?.collectAsState()?.value ?: NetworkUiState()
+  val campusNetUiState = campusNetViewModel?.state?.collectAsState()?.value ?: CampusNetUiState()
 
   val balanceAlertViewModel: BalanceAlertViewModel? =
       if (currentScreen == AppScreen.HOME) {
@@ -245,14 +242,6 @@ fun MainAppScreen(
       }
   val balanceAlertUiState =
       balanceAlertViewModel?.state?.collectAsState()?.value ?: BalanceAlertUiState()
-
-  val zfwViewModel: ZfwViewModel? =
-      if (currentScreen == AppScreen.ZFW) {
-        viewModel(key = "zfw") { ZfwViewModel() }
-      } else {
-        null
-      }
-  val zfwUiState = zfwViewModel?.state?.collectAsState()?.value ?: ZfwUiState()
 
   val electricityViewModel: ElectricityViewModel? =
       if (currentScreen == AppScreen.ELECTRICITY) {
@@ -662,8 +651,7 @@ fun MainAppScreen(
     evaluationViewModel?.resetLoadedState()
     libBookViewModel?.resetLoadedState()
     cardViewModel?.resetLoadedState()
-    networkViewModel?.resetLoadedState()
-    zfwViewModel?.reset()
+    campusNetViewModel?.resetLoadedState()
     // 刷新当前页面数据
     when (currentScreen) {
       AppScreen.HOME -> {
@@ -699,8 +687,8 @@ fun MainAppScreen(
       AppScreen.LIBBOOK_RESERVE -> libBookViewModel?.ensureInitialLoaded(forceRefresh = true)
       AppScreen.LIBBOOK_BOOKINGS -> libBookViewModel?.ensureBookingsLoaded(forceRefresh = true)
       AppScreen.CARD -> cardViewModel?.ensureLoaded(forceRefresh = true)
-      AppScreen.NETWORK -> networkViewModel?.ensureLoaded(forceRefresh = true)
-      AppScreen.ZFW -> zfwViewModel?.reset()
+      AppScreen.NETWORK,
+      AppScreen.ZFW -> campusNetViewModel?.refreshTraffic()
       AppScreen.ELECTRICITY -> Unit
       AppScreen.YGDK_HOME,
       AppScreen.YGDK_FORM -> ygdkViewModel?.ensureLoaded(forceRefresh = true)
@@ -768,7 +756,7 @@ fun MainAppScreen(
       AppScreen.LIBBOOK_RESERVE -> libBookViewModel?.ensureInitialLoaded()
       AppScreen.LIBBOOK_BOOKINGS -> libBookViewModel?.ensureBookingsLoaded()
       AppScreen.CARD -> cardViewModel?.ensureLoaded()
-      AppScreen.NETWORK -> networkViewModel?.ensureLoaded()
+      AppScreen.NETWORK,
       AppScreen.ZFW -> Unit
       AppScreen.ELECTRICITY -> Unit
       AppScreen.YGDK_HOME,
@@ -823,7 +811,7 @@ fun MainAppScreen(
         AppScreen.LIBBOOK_BOOKINGS -> "我的座位预约"
         AppScreen.CARD -> "校园卡"
         AppScreen.NETWORK -> "校园网"
-        AppScreen.ZFW -> "校园网充值"
+        AppScreen.ZFW -> "校园网"
         AppScreen.ELECTRICITY -> "电费充值"
         AppScreen.YGDK_HOME -> "阳光打卡"
         AppScreen.YGDK_FORM -> "新增打卡"
@@ -1202,35 +1190,27 @@ fun MainAppScreen(
                     onClearThreshold = viewModel::clearBalanceThreshold,
                 )
               }
-          AppScreen.NETWORK ->
-              networkViewModel?.let { viewModel ->
-                NetworkScreen(
-                    uiState = networkUiState,
-                    onRefresh = { viewModel.refresh() },
-                    onRetry = { viewModel.refresh() },
-                    onGoToRecharge = { navigateTo(AppScreen.ZFW) },
-                )
-              }
+          AppScreen.NETWORK,
           AppScreen.ZFW ->
-              zfwViewModel?.let { viewModel ->
-                ZfwScreen(
-                    uiState = zfwUiState,
+              campusNetViewModel?.let { viewModel ->
+                CampusNetScreen(
+                    uiState = campusNetUiState,
                     onUsernameChange = viewModel::onUsernameChange,
                     onPasswordChange = viewModel::onPasswordChange,
                     onCaptchaChange = viewModel::onCaptchaChange,
                     onSmsCodeChange = viewModel::onSmsCodeChange,
-                    onLoginClick = viewModel::login,
-                    onSubmitSmsClick = viewModel::submitSms,
-                    onRefreshCaptchaClick = viewModel::refreshCaptcha,
-                    onResetClick = viewModel::reset,
+                    onLogin = viewModel::login,
+                    onSubmitSms = viewModel::submitSms,
+                    onRefreshCaptcha = viewModel::refreshCaptcha,
+                    onLogout = viewModel::logout,
+                    onRefreshTraffic = viewModel::refreshTraffic,
                     onAmountChange = viewModel::onAmountChange,
                     onPayCaptchaChange = viewModel::onPayCaptchaChange,
-                    onRefreshPayCaptchaClick = viewModel::refreshPayCaptcha,
-                    onSubmitPayClick = viewModel::submitPay,
-                    onDismissQrcode = viewModel::dismissQrcode,
-                    onChooseWx = { viewModel.choosePayChannel("wx") },
-                    onChooseAli = { viewModel.choosePayChannel("ali") },
+                    onRefreshPayCaptcha = viewModel::refreshPayCaptcha,
+                    onSubmitPay = viewModel::submitPay,
+                    onChoosePayChannel = viewModel::choosePayChannel,
                     onClearPendingPay = viewModel::clearPendingPay,
+                    onDismissMessage = viewModel::clearError,
                 )
               }
           AppScreen.ELECTRICITY ->
