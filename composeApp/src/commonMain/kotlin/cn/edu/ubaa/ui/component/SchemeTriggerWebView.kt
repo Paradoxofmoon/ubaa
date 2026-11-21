@@ -16,6 +16,7 @@ import cn.edu.ubaa.api.local.buildCcpayCookieHeader
  * @param cashierUrl cc-pay 收银台地址(不含登录回跳)。
  * @param channel 支付渠道 wx / ali。
  * @param onDiagnose 诊断回调(JS 通过 console.error 'PAYDEBUG' 上报进度)。
+ * @param onSchemeTriggered 捕获到支付 scheme 时回调（原始 URL），供上层做「没反应？再试一次」。
  * @param onConsumed 自动点击流程结束后清理回调。
  */
 @Composable
@@ -24,6 +25,7 @@ fun SchemeTriggerWebView(
     channel: String,
     modifier: Modifier = Modifier.size(1.dp),
     onDiagnose: (String) -> Unit = {},
+    onSchemeTriggered: (String) -> Unit = {},
     onConsumed: () -> Unit = {},
     consumeDelayMs: Long = 4500,
 ) {
@@ -35,6 +37,7 @@ fun SchemeTriggerWebView(
       injectJsOnLoad = js,
       onSchemeUrl = { target ->
         onDiagnose("唤起支付scheme: ${target.take(160)}")
+        onSchemeTriggered(target)
         false
       },
       onPageError = { msg ->

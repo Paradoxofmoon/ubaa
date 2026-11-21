@@ -24,6 +24,7 @@ import cn.edu.ubaa.ui.common.components.PayLaunchPhase
 import cn.edu.ubaa.ui.common.components.classifyPayDiagnostic
 import cn.edu.ubaa.ui.common.components.payLaunchNotice
 import cn.edu.ubaa.ui.common.util.formatMoney
+import cn.edu.ubaa.ui.common.util.rememberPayOpener
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 
@@ -48,6 +49,9 @@ fun CardScreen(
       remember(cashierUrl) {
         mutableStateOf(if (cashierUrl != null) PayLaunchPhase.Launching else PayLaunchPhase.Idle)
       }
+  // 捕获收银台抛出的支付 scheme：微信没起来时用它「再试一次」，同时把前 60 字符显示出来便于定位
+  var lastScheme by remember(cashierUrl) { mutableStateOf<String?>(null) }
+  val openPayScheme = rememberPayOpener()
   // 用户点"确认支付"后，用不可见 WebView 加载真实收银台页(cashier.cc-pay.cn)，
   // 并注入 JS 自动点击用户选定的支付方式(微信/支付宝)，由收银台页 JS 触发 scheme 唤起支付 App。
   if (cashierUrl != null) {
@@ -56,6 +60,10 @@ fun CardScreen(
         channel = channel ?: "wx",
         modifier = Modifier.size(1.dp),
         onDiagnose = { msg -> classifyPayDiagnostic(msg)?.let { payPhase = it } },
+        onSchemeTriggered = { scheme ->
+          lastScheme = scheme
+          payPhase = PayLaunchPhase.Launched
+        },
         onConsumed = {
           payPhase = PayLaunchPhase.Idle
           onClearPendingPay()
@@ -165,10 +173,16 @@ fun CardScreen(
         InlineNotice(
             kind = notice.kind,
             text = notice.text,
-            actionLabel = notice.actionLabel,
+            actionLabel =
+                if (payPhase == PayLaunchPhase.Launched) "没反应？再试一次" else notice.actionLabel,
+            detail = if (payPhase == PayLaunchPhase.Launched) lastScheme?.take(60) else null,
             onAction = {
-              payPhase = PayLaunchPhase.Idle
-              onClearPendingPay()
+              if (payPhase == PayLaunchPhase.Launched) {
+                lastScheme?.let(openPayScheme)
+              } else {
+                payPhase = PayLaunchPhase.Idle
+                onClearPendingPay()
+              }
             },
         )
       }
