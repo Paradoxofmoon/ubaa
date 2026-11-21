@@ -38,8 +38,8 @@ class SpocViewModelTest {
     advanceUntilIdle()
 
     val state = viewModel.uiState.value
-    assertNull(state.error)
-    assertEquals(3, state.assignmentsResponse?.assignments?.size)
+    assertNull(state.assignments.error)
+    assertEquals(3, state.assignments.data?.assignments?.size)
     assertEquals(listOf("a1", "a2"), state.visibleAssignments.map { it.assignmentId })
   }
 
@@ -58,7 +58,7 @@ class SpocViewModelTest {
     viewModel.ensureAssignmentsLoaded()
     advanceUntilIdle()
 
-    assertEquals("network failed", viewModel.uiState.value.error)
+    assertEquals("network failed", viewModel.uiState.value.assignments.error)
   }
 
   @Test

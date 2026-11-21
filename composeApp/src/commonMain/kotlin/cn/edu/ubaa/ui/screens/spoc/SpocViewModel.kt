@@ -7,6 +7,7 @@ import cn.edu.ubaa.model.dto.SpocAssignmentDetailDto
 import cn.edu.ubaa.model.dto.SpocAssignmentSummaryDto
 import cn.edu.ubaa.model.dto.SpocAssignmentsResponse
 import cn.edu.ubaa.model.dto.SpocSubmissionStatus
+import cn.edu.ubaa.ui.common.state.Loadable
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,9 +24,7 @@ enum class SpocSortField {
 }
 
 data class SpocUiState(
-    val isLoading: Boolean = false,
-    val isRefreshing: Boolean = false,
-    val assignmentsResponse: SpocAssignmentsResponse? = null,
+    val assignments: Loadable<SpocAssignmentsResponse> = Loadable(),
     val visibleAssignments: List<SpocAssignmentSummaryDto> = emptyList(),
     val error: String? = null,
     val isDetailLoading: Boolean = false,
@@ -66,13 +65,7 @@ class SpocViewModel(
   fun loadAssignments(refresh: Boolean = false) {
     assignmentsLoadedOnce = true
     viewModelScope.launch {
-      val hasExistingData = _uiState.value.assignmentsResponse != null
-      _uiState.value =
-          _uiState.value.copy(
-              isLoading = !refresh || !hasExistingData,
-              isRefreshing = refresh,
-              error = null,
-          )
+      _uiState.value = _uiState.value.copy(assignments = _uiState.value.assignments.startLoading())
 
       spocApi
           .getAssignments()
@@ -80,20 +73,16 @@ class SpocViewModel(
             val currentState = _uiState.value
             _uiState.value =
                 currentState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    assignmentsResponse = response,
+                    assignments = currentState.assignments.success(response),
                     visibleAssignments =
                         buildVisibleAssignments(response.assignments, currentState),
-                    error = null,
                 )
           }
           .onFailure { exception ->
             _uiState.value =
                 _uiState.value.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    error = exception.message ?: "加载 SPOC 作业失败",
+                    assignments =
+                        _uiState.value.assignments.failure(exception.message ?: "加载 SPOC 作业失败")
                 )
           }
     }
@@ -164,7 +153,7 @@ class SpocViewModel(
         nextState.copy(
             visibleAssignments =
                 buildVisibleAssignments(
-                    nextState.assignmentsResponse?.assignments.orEmpty(),
+                    nextState.assignments.data?.assignments.orEmpty(),
                     nextState,
                 )
         )

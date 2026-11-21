@@ -300,7 +300,7 @@ fun MainAppScreen(
   val homeTodoItems =
       remember(
           bykcChosenState.courses,
-          spocUiState.assignmentsResponse,
+          spocUiState.assignments.data,
           judgeUiState.assignmentsResponse,
           cgyyUiState.orders.content,
           signinUiState.classes,
@@ -313,7 +313,7 @@ fun MainAppScreen(
       ) {
         buildHomeTodoItems(
             bykcCourses = bykcChosenState.courses,
-            spocAssignments = spocUiState.assignmentsResponse?.assignments.orEmpty(),
+            spocAssignments = spocUiState.assignments.data?.assignments.orEmpty(),
             judgeAssignments = judgeUiState.assignmentsResponse?.assignments.orEmpty(),
             cgyyOrders = cgyyUiState.orders.content,
             signinClasses = signinUiState.classes,
@@ -327,7 +327,8 @@ fun MainAppScreen(
       }
   val homeTodoLoadingSources = buildList {
     if (bykcChosenState.isLoading) add(HomeTodoSource.BYKC)
-    if (spocUiState.isLoading || spocUiState.isRefreshing) add(HomeTodoSource.SPOC)
+    if (spocUiState.assignments.isLoading || spocUiState.assignments.isRefreshing)
+        add(HomeTodoSource.SPOC)
     if (judgeUiState.isLoading || judgeUiState.isRefreshing) add(HomeTodoSource.JUDGE)
     if (cgyyUiState.isOrdersLoading) add(HomeTodoSource.CGYY)
     if (signinUiState.isLoading) add(HomeTodoSource.SIGNIN)
