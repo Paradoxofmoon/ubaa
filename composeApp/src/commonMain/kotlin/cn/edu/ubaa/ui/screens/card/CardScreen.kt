@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.feature.CardPayWay
+import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.PayLaunchPhase
 import cn.edu.ubaa.ui.common.components.classifyPayDiagnostic
@@ -51,6 +52,8 @@ fun CardScreen(
       }
   // 捕获收银台抛出的支付 scheme：微信没起来时用它「再试一次」，同时把前 60 字符显示出来便于定位
   var lastScheme by remember(cashierUrl) { mutableStateOf<String?>(null) }
+  // 收银台落到 cc-pay 登录页 = 校园支付 SSO 会话不可用，此时不可能唤起微信，必须明确告诉用户
+  var payLoginRequired by remember(cashierUrl) { mutableStateOf(false) }
   val openPayScheme = rememberPayOpener()
   // 用户点"确认支付"后，用不可见 WebView 加载真实收银台页(cashier.cc-pay.cn)，
   // 并注入 JS 自动点击用户选定的支付方式(微信/支付宝)，由收银台页 JS 触发 scheme 唤起支付 App。
@@ -59,7 +62,13 @@ fun CardScreen(
         cashierUrl = cashierUrl,
         channel = channel ?: "wx",
         modifier = Modifier.size(1.dp),
-        onDiagnose = { msg -> classifyPayDiagnostic(msg)?.let { payPhase = it } },
+        onDiagnose = { msg ->
+          platformLog("CARDPAY", msg.take(200))
+          if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
+            payLoginRequired = true
+          }
+          classifyPayDiagnostic(msg)?.let { payPhase = it }
+        },
         onSchemeTriggered = { scheme ->
           lastScheme = scheme
           payPhase = PayLaunchPhase.Launched
@@ -67,6 +76,34 @@ fun CardScreen(
         onConsumed = {
           payPhase = PayLaunchPhase.Idle
           onClearPendingPay()
+        },
+    )
+  }
+
+  if (payLoginRequired) {
+    AlertDialog(
+        onDismissRequest = { payLoginRequired = false },
+        title = { Text("校园支付需要重新登录") },
+        text = { Text("收银台跳到了校园支付登录页，App 内无法完成这次充值。\n\n" + "可先退出重进 App 触发自动登录，或改用微信小程序充值。") },
+        confirmButton = {
+          TextButton(
+              onClick = {
+                payLoginRequired = false
+                openPayScheme("weixin://dl/business/?appid=wxf68a40a9f57c8f3f")
+              }
+          ) {
+            Text("打开微信小程序")
+          }
+        },
+        dismissButton = {
+          TextButton(
+              onClick = {
+                payLoginRequired = false
+                onClearPendingPay()
+              }
+          ) {
+            Text("关闭")
+          }
         },
     )
   }
