@@ -124,57 +124,6 @@ actual fun InAppWebView(
                   result?.confirm()
                   return true
                 }
-
-                /**
-                 * 支付收银台常用 `window.open()` / `target=_blank` 打开支付中间页（微信 H5 支付就是这样）。 不实现本回调时，这类弹窗会被
-                 * WebView 直接丢弃：页面看起来正常，但永远不会触发 `weixin://`，表现就是「显示了跳转，却跳不到微信」。
-                 */
-                override fun onCreateWindow(
-                    view: WebView?,
-                    isDialog: Boolean,
-                    isUserGesture: Boolean,
-                    resultMsg: android.os.Message?,
-                ): Boolean {
-                  val parent = view ?: return false
-                  val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                  platformLog("PAY", "window.open 拦截 dialog=$isDialog gesture=$isUserGesture")
-                  val popup =
-                      WebView(parent.context).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.javaScriptCanOpenWindowsAutomatically = true
-                        settings.setSupportMultipleWindows(true)
-                        settings.mixedContentMode =
-                            android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        webViewClient =
-                            object : WebViewClient() {
-                              override fun shouldOverrideUrlLoading(
-                                  v: WebView,
-                                  request: WebResourceRequest,
-                              ): Boolean {
-                                val target = request.url.toString()
-                                val isHttp =
-                                    target.startsWith("http://") || target.startsWith("https://")
-                                if (!isHttp) {
-                                  platformLog("PAY", "popup scheme: ${target.take(160)}")
-                                  launchScheme(v.context, target)
-                                  return true
-                                }
-                                return super.shouldOverrideUrlLoading(v, request)
-                              }
-
-                              override fun onPageFinished(v: WebView, url: String) {
-                                platformLog("PAY", "popup 载入完成: ${url.take(160)}")
-                              }
-                            }
-                        webChromeClient = android.webkit.WebChromeClient()
-                      }
-                  // 必须持有引用，否则弹窗 WebView 会被回收，支付中间页直接白屏。
-                  popups += popup
-                  transport.webView = popup
-                  resultMsg.sendToTarget()
-                  return true
-                }
               }
 
           webViewClient =
