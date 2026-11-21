@@ -9,6 +9,7 @@ import cn.edu.ubaa.api.feature.ZfwPayResult
 import cn.edu.ubaa.api.local.ensureCcpaySession
 import cn.edu.ubaa.api.storage.CredentialStore
 import cn.edu.ubaa.model.dto.TrafficData
+import cn.edu.ubaa.ui.common.state.Loadable
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,10 +38,7 @@ data class CampusNetUiState(
     val smsRemainSeconds: Int? = null,
     val isLoggedIn: Boolean = false,
     // ---- 流量 ----
-    val traffic: TrafficData = TrafficData(),
-    val isTrafficLoading: Boolean = false,
-    val isTrafficRefreshing: Boolean = false,
-    val trafficError: String? = null,
+    val traffic: Loadable<TrafficData> = Loadable(),
     // ---- 充值 ----
     val cardNo: String = "",
     val amount: String = "",
@@ -209,32 +207,16 @@ class CampusNetViewModel(
 
   private fun loadTraffic() {
     if (!_state.value.isLoggedIn) return
-    val hasData = _state.value.traffic.hasAnyData()
-    _state.value =
-        _state.value.copy(
-            isTrafficLoading = !hasData,
-            isTrafficRefreshing = hasData,
-            trafficError = null,
-        )
+    _state.value = _state.value.copy(traffic = _state.value.traffic.startLoading())
     viewModelScope.launch {
       zfwApi
           .getTraffic()
           .onSuccess { data ->
-            _state.value =
-                _state.value.copy(
-                    isTrafficLoading = false,
-                    isTrafficRefreshing = false,
-                    traffic = data,
-                    trafficError = null,
-                )
+            _state.value = _state.value.copy(traffic = _state.value.traffic.success(data))
           }
           .onFailure { error ->
             _state.value =
-                _state.value.copy(
-                    isTrafficLoading = false,
-                    isTrafficRefreshing = false,
-                    trafficError = error.message ?: "流量加载失败",
-                )
+                _state.value.copy(traffic = _state.value.traffic.failure(error.message ?: "流量加载失败"))
           }
     }
   }
@@ -379,14 +361,4 @@ class CampusNetViewModel(
   fun resetLoadedState() {
     logout()
   }
-
-  private fun TrafficData.hasAnyData(): Boolean =
-      freeTrafficTotal > 0.0 ||
-          freeTrafficRemaining > 0.0 ||
-          giftTrafficTotal != null ||
-          giftTrafficRemaining != null ||
-          paidTraffic != null ||
-          paidTrafficRemaining != null ||
-          usedTraffic != null ||
-          settleDate != null
 }

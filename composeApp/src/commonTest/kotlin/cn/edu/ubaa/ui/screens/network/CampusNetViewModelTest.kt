@@ -87,8 +87,8 @@ class CampusNetViewModelTest {
 
         val state = vm.state.value
         assertTrue(state.isLoggedIn)
-        assertEquals(8.5, state.traffic.freeTrafficRemaining)
-        assertEquals("2026-12-01", state.traffic.settleDate)
+        assertEquals(8.5, state.traffic.data?.freeTrafficRemaining)
+        assertEquals("2026-12-01", state.traffic.data?.settleDate)
         assertEquals("20250101", state.cardNo)
         assertNotNull(state.payCaptchaImageBase64)
       }
@@ -123,7 +123,7 @@ class CampusNetViewModelTest {
 
         val state = vm.state.value
         assertTrue(state.isLoggedIn)
-        assertEquals("网络不可用", state.trafficError)
+        assertEquals("网络不可用", state.traffic.error)
       }
 
   @Test

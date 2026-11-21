@@ -283,27 +283,36 @@ private fun LoginSection(
 
 @Composable
 private fun TrafficSection(uiState: CampusNetUiState, onRefresh: () -> Unit) {
-  val traffic = uiState.traffic
+  val trafficState = uiState.traffic
+  val traffic = trafficState.data
   PageSection(
       title = "流量概览",
-      subtitle = if (traffic.settleDate != null) "结算日 ${traffic.settleDate}" else null,
+      subtitle = traffic?.settleDate?.let { "结算日 $it" },
   ) {
-    if (uiState.isTrafficLoading) {
+    if (trafficState.isLoading) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         Spacer(Modifier.width(10.dp))
         Text("正在查询流量…", style = MaterialTheme.typography.bodySmall)
       }
-    } else if (uiState.trafficError != null) {
+    } else if (trafficState.error != null && traffic == null) {
       InlineNotice(
           kind = NoticeKind.Error,
-          text = uiState.trafficError,
+          text = trafficState.error,
           actionLabel = "重试",
           onAction = onRefresh,
       )
-    } else if (!traffic.hasAnyData()) {
+    } else if (traffic == null) {
       InlineNotice(kind = NoticeKind.Info, text = "暂时没有查到流量数据，可稍后刷新。")
     } else {
+      if (trafficState.error != null) {
+        InlineNotice(
+            kind = NoticeKind.Warning,
+            text = trafficState.error,
+            actionLabel = "重试",
+            onAction = onRefresh,
+        )
+      }
       InfoRow(
           label = "剩余流量",
           value = "${formatGb(traffic.freeTrafficRemaining)} GB",
