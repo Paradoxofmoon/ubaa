@@ -58,7 +58,7 @@ fun JudgeAssignmentsScreen(
   val groupedAssignments = uiState.visibleAssignments.groupBy { it.courseName }
   val pullRefreshState =
       rememberPullRefreshState(
-          refreshing = uiState.isRefreshing,
+          refreshing = uiState.assignments.isRefreshing,
           onRefresh = { viewModel.loadAssignments(refresh = true) },
       )
   var showSearchDialog by remember { mutableStateOf(false) }
@@ -89,17 +89,20 @@ fun JudgeAssignmentsScreen(
   ) { padding ->
     Box(modifier = Modifier.fillMaxSize().padding(padding).pullRefresh(pullRefreshState)) {
       when {
-        uiState.isLoading && uiState.assignmentsResponse == null ->
+        uiState.assignments.isLoading && uiState.assignments.data == null ->
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
               CircularProgressIndicator()
             }
-        uiState.error != null && uiState.assignmentsResponse == null ->
+        uiState.assignments.error != null && uiState.assignments.data == null ->
             Box(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 contentAlignment = Alignment.Center,
             ) {
               Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(text = uiState.error!!, color = MaterialTheme.colorScheme.error)
+                Text(
+                    text = uiState.assignments.error.orEmpty(),
+                    color = MaterialTheme.colorScheme.error,
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(onClick = { viewModel.loadAssignments() }) { Text("重试") }
               }
@@ -142,7 +145,7 @@ fun JudgeAssignmentsScreen(
       }
 
       PullRefreshIndicator(
-          refreshing = uiState.isRefreshing,
+          refreshing = uiState.assignments.isRefreshing,
           state = pullRefreshState,
           modifier = Modifier.align(Alignment.TopCenter),
           backgroundColor = MaterialTheme.colorScheme.surface,

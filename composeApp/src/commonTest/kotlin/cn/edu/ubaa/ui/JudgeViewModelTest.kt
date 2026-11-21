@@ -42,8 +42,8 @@ class JudgeViewModelTest {
     advanceUntilIdle()
 
     val state = viewModel.uiState.value
-    assertNull(state.error)
-    assertEquals(3, state.assignmentsResponse?.assignments?.size)
+    assertNull(state.assignments.error)
+    assertEquals(3, state.assignments.data?.assignments?.size)
     assertTrue(state.showOnlyUnfinished)
     assertEquals(listOf("101", "102"), state.visibleAssignments.map { it.assignmentId })
     assertEquals(
@@ -132,7 +132,7 @@ class JudgeViewModelTest {
     viewModel.setShowOnlyUnfinished(false)
     viewModel.setShowExpired(true)
 
-    assertEquals(3, viewModel.uiState.value.assignmentsResponse?.assignments?.size)
+    assertEquals(3, viewModel.uiState.value.assignments.data?.assignments?.size)
     assertEquals(
         listOf("103", "102", "101"),
         viewModel.uiState.value.visibleAssignments.map { it.assignmentId },

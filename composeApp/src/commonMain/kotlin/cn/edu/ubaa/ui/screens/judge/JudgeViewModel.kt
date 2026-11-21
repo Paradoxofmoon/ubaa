@@ -8,6 +8,7 @@ import cn.edu.ubaa.model.dto.JudgeAssignmentDetailKeyDto
 import cn.edu.ubaa.model.dto.JudgeAssignmentSummaryDto
 import cn.edu.ubaa.model.dto.JudgeAssignmentsResponse
 import cn.edu.ubaa.model.dto.JudgeSubmissionStatus
+import cn.edu.ubaa.ui.common.state.Loadable
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Job
@@ -26,11 +27,8 @@ enum class JudgeSortField {
 }
 
 data class JudgeUiState(
-    val isLoading: Boolean = false,
-    val isRefreshing: Boolean = false,
-    val assignmentsResponse: JudgeAssignmentsResponse? = null,
+    val assignments: Loadable<JudgeAssignmentsResponse> = Loadable(),
     val visibleAssignments: List<JudgeAssignmentSummaryDto> = emptyList(),
-    val error: String? = null,
     val isEnrichingAssignments: Boolean = false,
     val isDetailLoading: Boolean = false,
     val assignmentDetail: JudgeAssignmentDetailDto? = null,
@@ -80,13 +78,10 @@ class JudgeViewModel(
     assignmentDetailEnrichmentJob?.cancel()
     assignmentDetailCache.clear()
     viewModelScope.launch {
-      val hasExistingData = _uiState.value.assignmentsResponse != null
       _uiState.value =
           _uiState.value.copy(
-              isLoading = !refresh || !hasExistingData,
-              isRefreshing = refresh,
+              assignments = _uiState.value.assignments.startLoading(),
               isEnrichingAssignments = false,
-              error = null,
           )
 
       judgeApi
@@ -96,23 +91,19 @@ class JudgeViewModel(
             val shouldEnrichAssignments = response.assignments.any { it.needsDetailEnrichment() }
             _uiState.value =
                 currentState.copy(
-                    isLoading = false,
-                    isRefreshing = false,
+                    assignments = currentState.assignments.success(response),
                     isEnrichingAssignments = shouldEnrichAssignments,
-                    assignmentsResponse = response,
                     visibleAssignments =
                         buildVisibleAssignments(response.assignments, currentState),
-                    error = null,
                 )
             startAssignmentDetailEnrichment(response.assignments, loadVersion)
           }
           .onFailure { exception ->
             _uiState.value =
                 _uiState.value.copy(
-                    isLoading = false,
-                    isRefreshing = false,
+                    assignments =
+                        _uiState.value.assignments.failure(exception.message ?: "加载希冀作业失败"),
                     isEnrichingAssignments = false,
-                    error = exception.message ?: "加载希冀作业失败",
                 )
           }
     }
@@ -203,7 +194,7 @@ class JudgeViewModel(
         nextState.copy(
             visibleAssignments =
                 buildVisibleAssignments(
-                    nextState.assignmentsResponse?.assignments.orEmpty(),
+                    nextState.assignments.data?.assignments.orEmpty(),
                     nextState,
                 )
         )
@@ -231,7 +222,7 @@ class JudgeViewModel(
                     isEnrichingAssignments = false,
                     visibleAssignments =
                         buildVisibleAssignments(
-                            currentState.assignmentsResponse?.assignments.orEmpty(),
+                            currentState.assignments.data?.assignments.orEmpty(),
                             currentState,
                         ),
                 )
@@ -280,7 +271,7 @@ class JudgeViewModel(
   ) {
     if (loadVersion != assignmentLoadVersion) return
     _uiState.update { currentState ->
-      val currentAssignments = currentState.assignmentsResponse?.assignments.orEmpty()
+      val currentAssignments = currentState.assignments.data?.assignments.orEmpty()
       val updatedAssignments =
           currentAssignments.map { assignment ->
             if (
@@ -296,10 +287,10 @@ class JudgeViewModel(
           JudgeAssignmentsResponse(
               assignments = updatedAssignments,
               historicalCutoffCourseIds =
-                  currentState.assignmentsResponse?.historicalCutoffCourseIds.orEmpty(),
+                  currentState.assignments.data?.historicalCutoffCourseIds.orEmpty(),
           )
       currentState.copy(
-          assignmentsResponse = response,
+          assignments = currentState.assignments.success(response),
           visibleAssignments = buildVisibleAssignments(response.assignments, currentState),
       )
     }

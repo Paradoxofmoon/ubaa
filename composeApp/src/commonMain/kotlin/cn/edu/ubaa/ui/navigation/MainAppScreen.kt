@@ -301,7 +301,7 @@ fun MainAppScreen(
       remember(
           bykcChosenState.courses,
           spocUiState.assignments.data,
-          judgeUiState.assignmentsResponse,
+          judgeUiState.assignments.data,
           cgyyUiState.orders.content,
           signinUiState.classes,
           ygdkUiState.overview,
@@ -314,7 +314,7 @@ fun MainAppScreen(
         buildHomeTodoItems(
             bykcCourses = bykcChosenState.courses,
             spocAssignments = spocUiState.assignments.data?.assignments.orEmpty(),
-            judgeAssignments = judgeUiState.assignmentsResponse?.assignments.orEmpty(),
+            judgeAssignments = judgeUiState.assignments.data?.assignments.orEmpty(),
             cgyyOrders = cgyyUiState.orders.content,
             signinClasses = signinUiState.classes,
             ygdkOverview = ygdkUiState.overview,
@@ -329,7 +329,8 @@ fun MainAppScreen(
     if (bykcChosenState.isLoading) add(HomeTodoSource.BYKC)
     if (spocUiState.assignments.isLoading || spocUiState.assignments.isRefreshing)
         add(HomeTodoSource.SPOC)
-    if (judgeUiState.isLoading || judgeUiState.isRefreshing) add(HomeTodoSource.JUDGE)
+    if (judgeUiState.assignments.isLoading || judgeUiState.assignments.isRefreshing)
+        add(HomeTodoSource.JUDGE)
     if (cgyyUiState.isOrdersLoading) add(HomeTodoSource.CGYY)
     if (signinUiState.isLoading) add(HomeTodoSource.SIGNIN)
     if (shouldLoadYgdkHomeOverview && ygdkUiState.isLoading) add(HomeTodoSource.YGDK)
@@ -342,7 +343,7 @@ fun MainAppScreen(
   val homeTodoFailedSources = buildList {
     if (bykcChosenState.error != null) add(HomeTodoSource.BYKC)
     if (spocUiState.error != null) add(HomeTodoSource.SPOC)
-    if (judgeUiState.error != null) add(HomeTodoSource.JUDGE)
+    if (judgeUiState.assignments.error != null) add(HomeTodoSource.JUDGE)
     if (cgyyUiState.ordersError != null) add(HomeTodoSource.CGYY)
     if (signinUiState.error != null) add(HomeTodoSource.SIGNIN)
     if (shouldLoadYgdkHomeOverview && ygdkUiState.loadError != null) add(HomeTodoSource.YGDK)
