@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.edu.ubaa.model.dto.ClassroomInfo
+import cn.edu.ubaa.ui.common.state.Loadable
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
@@ -43,7 +44,7 @@ fun ClassroomQueryScreen(
   val filteredData by viewModel.filteredData.collectAsState()
   var showDatePicker by remember { mutableStateOf(false) }
 
-  LaunchedEffect(Unit) { if (uiState is ClassroomUiState.Idle) viewModel.query() }
+  LaunchedEffect(Unit) { if (uiState.phase == Loadable.Phase.Idle) viewModel.query() }
 
   if (showDatePicker) {
     val datePickerState = rememberDatePickerState()
@@ -116,7 +117,7 @@ fun ClassroomQueryScreen(
       )
     }
 
-    if (uiState is ClassroomUiState.Success && availableBuildings.isNotEmpty()) {
+    if (uiState.data != null && availableBuildings.isNotEmpty()) {
       LazyRow(
           modifier = Modifier.fillMaxWidth(),
           contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -146,8 +147,8 @@ fun ClassroomQueryScreen(
       Text(" 空闲", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelSmall)
     }
 
-    when (val state = uiState) {
-      is ClassroomUiState.Loading ->
+    when {
+      uiState.isLoading ->
           Box(Modifier.fillMaxSize(), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
               CircularProgressIndicator()
@@ -155,14 +156,17 @@ fun ClassroomQueryScreen(
               Text("正在查询...")
             }
           }
-      is ClassroomUiState.Success ->
+      uiState.data != null ->
           if (filteredData.isEmpty())
               Box(Modifier.fillMaxSize(), Alignment.Center) { Text("未找到匹配教室") }
           else ClassroomTable(filteredData)
-      is ClassroomUiState.Error ->
+      uiState.error != null ->
           Box(Modifier.fillMaxSize().padding(16.dp), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Text(text = "查询失败: ${state.message}", color = MaterialTheme.colorScheme.error)
+              Text(
+                  text = "查询失败: ${uiState.error}",
+                  color = MaterialTheme.colorScheme.error,
+              )
               Spacer(Modifier.height(16.dp))
               Button(onClick = { viewModel.query() }) { Text("重试") }
             }

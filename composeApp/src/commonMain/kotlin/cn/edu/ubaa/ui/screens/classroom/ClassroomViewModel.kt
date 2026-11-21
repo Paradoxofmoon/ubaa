@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cn.edu.ubaa.api.feature.ClassroomApi
 import cn.edu.ubaa.model.dto.ClassroomInfo
 import cn.edu.ubaa.model.dto.ClassroomQueryResponse
+import cn.edu.ubaa.ui.common.state.Loadable
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.flow.*
@@ -12,20 +13,12 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
-/** 教室查询 UI 状态密封类。 */
-sealed class ClassroomUiState {
-  object Idle : ClassroomUiState()
-
-  object Loading : ClassroomUiState()
-
-  data class Success(val data: ClassroomQueryResponse) : ClassroomUiState()
-
-  data class Error(val message: String) : ClassroomUiState()
-}
+/** 教室查询状态（统一用 Loadable：Idle / Loading / Ready / Failed）。 */
+typealias ClassroomUiState = Loadable<ClassroomQueryResponse>
 
 /** 教室查询模块的 ViewModel。 负责校区选择、日期选择以及在结果中进行模糊搜索过滤。 */
 class ClassroomViewModel(private val api: ClassroomApi = ClassroomApi()) : ViewModel() {
-  private val _uiState = MutableStateFlow<ClassroomUiState>(ClassroomUiState.Idle)
+  private val _uiState = MutableStateFlow(Loadable<ClassroomQueryResponse>())
   /** 核心查询状态流。 */
   val uiState: StateFlow<ClassroomUiState> = _uiState.asStateFlow()
 
@@ -48,35 +41,28 @@ class ClassroomViewModel(private val api: ClassroomApi = ClassroomApi()) : ViewM
   /** 当前查询结果中的可选楼栋列表。 */
   val availableBuildings: StateFlow<List<String>> =
       _uiState
-          .map { state ->
-            if (state is ClassroomUiState.Success) {
-              sortBuildings(state.data.d.list)
-            } else {
-              emptyList()
-            }
-          }
+          .map { state -> state.data?.let { sortBuildings(it.d.list) } ?: emptyList() }
           .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
   /** 根据楼栋与搜索关键字过滤后的教室数据流。 */
   val filteredData: StateFlow<Map<String, List<ClassroomInfo>>> =
       combine(_uiState, _selectedBuilding, _searchQuery) { state, selectedBuilding, query ->
-            if (state is ClassroomUiState.Success) {
-              val allData = state.data.d.list
-              val buildingFilteredData =
-                  selectedBuilding?.let { building ->
-                    allData[building]?.let { listOfClassroom -> mapOf(building to listOfClassroom) }
-                        ?: emptyMap()
-                  } ?: allData
-              if (query.isBlank()) {
-                buildingFilteredData
-              } else {
-                buildingFilteredData
-                    .mapValues { (_, list) -> list.filter { it.name.contains(query, true) } }
-                    .filter { (building, list) ->
-                      building.contains(query, true) || list.isNotEmpty()
-                    }
-              }
-            } else emptyMap()
+            val data = state.data ?: return@combine emptyMap()
+            val allData = data.d.list
+            val buildingFilteredData =
+                selectedBuilding?.let { building ->
+                  allData[building]?.let { listOfClassroom -> mapOf(building to listOfClassroom) }
+                      ?: emptyMap()
+                } ?: allData
+            if (query.isBlank()) {
+              buildingFilteredData
+            } else {
+              buildingFilteredData
+                  .mapValues { (_, list) -> list.filter { it.name.contains(query, true) } }
+                  .filter { (building, list) ->
+                    building.contains(query, true) || list.isNotEmpty()
+                  }
+            }
           }
           .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
@@ -107,15 +93,15 @@ class ClassroomViewModel(private val api: ClassroomApi = ClassroomApi()) : ViewM
   /** 执行查询动作。 */
   fun query() {
     viewModelScope.launch {
-      _uiState.value = ClassroomUiState.Loading
+      _uiState.value = _uiState.value.startLoading()
       api.queryClassrooms(_xqid.value, _date.value)
           .onSuccess {
-            _uiState.value = ClassroomUiState.Success(it)
+            _uiState.value = _uiState.value.success(it)
             if (_selectedBuilding.value !in it.d.list.keys) {
               _selectedBuilding.value = null
             }
           }
-          .onFailure { _uiState.value = ClassroomUiState.Error(it.message ?: "未知错误") }
+          .onFailure { e -> _uiState.value = _uiState.value.failure(e.message ?: "未知错误") }
     }
   }
 
