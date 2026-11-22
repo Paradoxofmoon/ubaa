@@ -25,15 +25,6 @@ class EvaluationService(
     return currentBackend().getAllEvaluations()
   }
 
-  /**
-   * 获取待评教课程列表（仅未评教课程）。
-   *
-   * @deprecated 使用 getAllEvaluations() 获取完整信息。
-   */
-  suspend fun getPendingEvaluations(): Result<List<EvaluationCourse>> {
-    return getAllEvaluations().map { response -> response.courses.filter { !it.isEvaluated } }
-  }
-
   suspend fun submitEvaluations(courses: List<EvaluationCourse>): List<EvaluationResult> {
     return currentBackend().submitEvaluations(courses)
   }

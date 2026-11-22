@@ -14,8 +14,6 @@ import cn.edu.ubaa.api.storage.ScheduleCacheStore
 import cn.edu.ubaa.repository.GlobalTermRepository
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 enum class ConnectionMode(
     val storageKey: String,
@@ -64,7 +62,6 @@ object ConnectionRuntime {
   internal var apiFactoryProvider: () -> ApiFactory = { DefaultApiFactory }
 
   private val _currentMode = MutableStateFlow(ConnectionModeStore.get())
-  val currentModeFlow: StateFlow<ConnectionMode?> = _currentMode.asStateFlow()
 
   internal fun apiFactory(): ApiFactory = apiFactoryProvider()
 
