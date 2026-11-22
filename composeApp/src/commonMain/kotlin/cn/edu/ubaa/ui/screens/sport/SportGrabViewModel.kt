@@ -182,16 +182,6 @@ class SportGrabViewModel(
     _uiState.update { it.copy(editingDraft = editing.copy(options = emptyList())) }
   }
 
-  /** 把第 from 个意向移到 to 位置（上移/下移）。 */
-  fun moveOption(from: Int, to: Int) {
-    val editing = _uiState.value.editingDraft ?: return
-    val list = editing.options.toMutableList()
-    if (from < 0 || from >= list.size || to < 0 || to >= list.size) return
-    val item = list.removeAt(from)
-    list.add(to, item)
-    _uiState.update { it.copy(editingDraft = editing.copy(options = list)) }
-  }
-
   fun updateDraftPhone(phone: String) {
     val editing = _uiState.value.editingDraft ?: return
     _uiState.update { it.copy(editingDraft = editing.copy(phone = phone)) }

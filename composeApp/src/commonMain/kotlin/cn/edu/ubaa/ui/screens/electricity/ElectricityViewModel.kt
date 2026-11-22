@@ -381,12 +381,6 @@ class ElectricityViewModel(
     }
   }
 
-  /** 支付完成 / 返回后刷新。 */
-  fun dismissPayUrl() {
-    _state.value = _state.value.copy(payUrl = null, pendingCashierUrl = null, pendingChannel = null)
-    queryMeter()
-  }
-
   override fun onCleared() {
     api.close()
   }

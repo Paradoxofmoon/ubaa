@@ -265,13 +265,6 @@ class CgyyViewModel(
     loadLockCode()
   }
 
-  fun setDefaultPhone(phone: String?) {
-    if (phone.isNullOrBlank()) return
-    if (_uiState.value.phone.isBlank()) {
-      _uiState.value = _uiState.value.copy(phone = phone)
-    }
-  }
-
   fun setReserveCampus(campus: String) {
     val current = _uiState.value
     val campusSites =
@@ -291,10 +284,6 @@ class CgyyViewModel(
     if (nextSiteId != null) {
       loadDayInfo(nextSiteId, current.selectedDate.ifBlank { currentDateProvider() })
     }
-  }
-
-  fun updateReserveSearchQuery(query: String) {
-    _uiState.value = _uiState.value.copy(reserveSearchQuery = query)
   }
 
   fun selectSite(siteId: Int) {
@@ -422,14 +411,6 @@ class CgyyViewModel(
   }
 
   fun canAdvanceToReservationForm(): Boolean = _uiState.value.reservationSummary != null
-
-  fun selectionHint(): String =
-      when {
-        _uiState.value.selectedSiteId == null -> "请先选择$venueLabel"
-        _uiState.value.selectedDate.isBlank() -> "请先选择预约日期"
-        _uiState.value.selections.isEmpty() -> "请至少选择一个可预约时段"
-        else -> "已完成选择，可以进入下一步"
-      }
 
   fun submitReservation(
       onSuccess: (() -> Unit)? = null,

@@ -272,10 +272,6 @@ class BusViewModel(
     clearPendingPay()
   }
 
-  fun setPendingChannel(channel: String) {
-    _uiState.value = _uiState.value.copy(pendingChannel = channel)
-  }
-
   fun clearActionMessage() {
     _uiState.value = _uiState.value.copy(actionMessage = null)
   }

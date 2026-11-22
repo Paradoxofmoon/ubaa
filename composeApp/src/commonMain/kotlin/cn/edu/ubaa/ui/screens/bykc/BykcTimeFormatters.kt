@@ -135,15 +135,6 @@ fun resolveBykcAttendanceActionState(
   )
 }
 
-fun parseBykcDateTime(dateTime: String?): LocalDateTime? {
-  if (dateTime.isNullOrBlank()) return null
-  return try {
-    LocalDateTime.parse(dateTime.replace(" ", "T"))
-  } catch (_: Exception) {
-    null
-  }
-}
-
 private fun canBykcSignIn(course: BykcCourseDetailDto, now: LocalDateTime): Boolean =
     course.pass != 1 &&
         isBykcCheckinStateUnsigned(course.checkin) &&

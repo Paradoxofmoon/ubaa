@@ -9,7 +9,4 @@ object ScheduleSnapshotBridge {
 
   /** 快照对应日期(yyyy-MM-dd)。小组件用它判断快照是否属于今天。 */
   fun snapshotDate(): String? = ScheduleSnapshotStore.loadSnapshotDate()
-
-  fun saveSnapshot(today: String, classes: List<TodayClass>) =
-      ScheduleSnapshotStore.save(today, classes)
 }

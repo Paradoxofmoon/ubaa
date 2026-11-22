@@ -59,8 +59,6 @@ object AuthTokensStore {
     )
   }
 
-  fun getAccessToken(): String? = get()?.accessToken
-
   fun clear() {
     settings.remove(ModeScopedSessionStore.scopedKey(KEY_ACCESS_TOKEN))
     settings.remove(ModeScopedSessionStore.scopedKey(KEY_REFRESH_TOKEN))

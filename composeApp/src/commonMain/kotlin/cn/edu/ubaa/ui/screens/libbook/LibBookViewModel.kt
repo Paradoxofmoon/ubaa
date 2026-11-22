@@ -158,20 +158,6 @@ class LibBookViewModel(
     loadAreaDetailAndSeats(areaId)
   }
 
-  fun selectSlot(slotId: String) {
-    val current = _uiState.value
-    val slot = current.areaDetail?.timeSlots?.firstOrNull { it.id == slotId } ?: return
-    val areaId = current.selectedAreaId ?: return
-    _uiState.value =
-        current.copy(
-            selectedSlotId = slot.id,
-            selectedSeatId = null,
-            seats = emptyList(),
-            actionMessage = null,
-        )
-    loadSeats(areaId, current.selectedDay.ifBlank { currentDateProvider() }, slot)
-  }
-
   fun selectSeat(seatId: String) {
     val selected = _uiState.value.seats.firstOrNull { it.id == seatId } ?: return
     if (!selected.isAvailable) {
