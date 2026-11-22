@@ -78,8 +78,8 @@ interface ApiFactory {
 }
 
 internal object DefaultApiFactory : ApiFactory {
-  private val directBackends = LocalBackendSet()
-  private val webVpnBackends = LocalBackendSet()
+  private val directBackends = ModeScopedBackendSet()
+  private val webVpnBackends = ModeScopedBackendSet()
 
   private fun mode(): ConnectionMode = ConnectionRuntime.currentMode() ?: ConnectionMode.DIRECT
 
@@ -125,13 +125,22 @@ internal object DefaultApiFactory : ApiFactory {
 
   override fun zfwApi(): ZfwApiBackend = localBackends(mode()).zfwApi
 
-  private fun localBackends(mode: ConnectionMode): LocalBackendSet =
+  private fun localBackends(mode: ConnectionMode): ModeScopedBackendSet =
       when (mode) {
         ConnectionMode.DIRECT -> directBackends
         ConnectionMode.WEBVPN -> webVpnBackends
       }
 
-  private class LocalBackendSet {
+  /**
+   * 单个连接模式持有的后端实例集合。
+   *
+   * **不要合并成一套共享实例。** 部分后端持有「模式内会话状态」：深澜门户的 HttpClient + Cookie、 希冀/教室/班车/评教的 `*SessionActivated`
+   * 标记。这些状态只在建立它的那个模式下有效；若两种模式共用 同一实例，切模式后会拿着 DIRECT 的 Cookie 去请求 WEBVPN 域名（或反之），表现为「看起来已登录，实际全部
+   * 401」。
+   *
+   * 模式切换时 [DefaultApiFactory.clearCachedBackends] 会清空两套集合，语义即「换模式 = 重新认证」。
+   */
+  private class ModeScopedBackendSet {
     val authService = LocalAuthServiceBackend()
     val userService = LocalUserServiceBackend()
     val scheduleApi = LocalScheduleApiBackend()

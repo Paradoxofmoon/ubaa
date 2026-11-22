@@ -292,6 +292,36 @@ class ApiFactoryDispatchTest {
       assertTrue(direct.first !== webVpn.first)
     }
   }
+
+  /**
+   * 两种模式必须各自持有后端实例：深澜 Cookie、希冀/教室/班车/评教的会话激活标记都只在建立它的模式下有效。
+   *
+   * resetSession 走的是「就地清状态」（backend.clearCache()），不重建实例；这里把这两条语义一起钉住， 避免以后有人把「模式隔离」简化成共享一套实例。
+   */
+  @Test
+  fun `session reset keeps per-mode isolation while clearing state in place`() {
+    ConnectionModeStore.save(ConnectionMode.DIRECT)
+    ConnectionRuntime.resolveSelectedMode()
+    val directAuth = DefaultApiFactory.authService()
+
+    ConnectionModeStore.save(ConnectionMode.WEBVPN)
+    ConnectionRuntime.resolveSelectedMode()
+    val webVpnAuth = DefaultApiFactory.authService()
+
+    ConnectionRuntime.resetSession()
+
+    ConnectionModeStore.save(ConnectionMode.DIRECT)
+    ConnectionRuntime.resolveSelectedMode()
+    assertSame(directAuth, DefaultApiFactory.authService(), "resetSession 就地清理状态，不重建实例")
+
+    ConnectionModeStore.save(ConnectionMode.WEBVPN)
+    ConnectionRuntime.resolveSelectedMode()
+    assertSame(webVpnAuth, DefaultApiFactory.authService())
+    assertTrue(
+        DefaultApiFactory.authService() !== directAuth,
+        "resetSession 之后两种模式仍各自持有独立实例",
+    )
+  }
 }
 
 private class FakeApiFactory(
