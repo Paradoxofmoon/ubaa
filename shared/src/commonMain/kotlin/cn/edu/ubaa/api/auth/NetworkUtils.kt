@@ -1,7 +1,6 @@
 package cn.edu.ubaa.api.auth
 
 import cn.edu.ubaa.model.dto.CaptchaInfo
-import cn.edu.ubaa.model.dto.CaptchaRequiredResponse
 import io.ktor.client.call.body
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
@@ -146,35 +145,5 @@ internal fun Throwable.toUserFacingApiException(
     is ConnectTimeoutException,
     is SocketTimeoutException -> ApiCallException("请求超时，请稍后重试")
     else -> ApiCallException(defaultMessage)
-  }
-}
-
-/**
- * 标准化 API 调用包装器。 统一处理 HTTP 状态码、解析异常以及业务错误响应，并封装为 [Result] 返回。
- *
- * @param T 期望的成功响应体类型。
- * @param call 执行 HTTP 请求的挂起函数。
- * @return 包含结果对象或异常的 [Result]。
- */
-suspend inline fun <reified T> safeApiCall(call: () -> HttpResponse): Result<T> {
-  return try {
-    val response = call()
-    when (response.status) {
-      HttpStatusCode.OK -> Result.success(response.body<T>())
-      HttpStatusCode.Unauthorized -> Result.failure(response.toApiCallException())
-      HttpStatusCode.UnprocessableEntity -> {
-        val error = runCatching { response.body<CaptchaRequiredResponse>() }.getOrNull()
-        if (error != null) {
-          Result.failure(
-              CaptchaRequiredClientException(error.captcha, error.execution, error.message)
-          )
-        } else {
-          Result.failure(ApiCallException("需要验证码，请刷新后重试"))
-        }
-      }
-      else -> Result.failure(response.toApiCallException())
-    }
-  } catch (e: Throwable) {
-    Result.failure(e.toUserFacingApiException())
   }
 }
