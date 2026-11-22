@@ -62,9 +62,3 @@ open class BusApi(
       csrfToken: String,
   ): Result<BusBuyResultDto> = currentBackend().buyTicket(date, shiftsNumber, checkStr, csrfToken)
 }
-
-internal data class BusBuyRequest(
-    val date: String,
-    val shiftsNumber: String,
-    val checkStr: String,
-)
