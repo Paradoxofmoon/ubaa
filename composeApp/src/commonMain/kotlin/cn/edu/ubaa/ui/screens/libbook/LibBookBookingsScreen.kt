@@ -59,13 +59,13 @@ fun LibBookBookingsScreen(viewModel: LibBookViewModel) {
   ) { paddingValues ->
     Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
       when {
-        uiState.isBookingsLoading && uiState.bookings.bookings.isEmpty() ->
+        uiState.bookings.isLoading && uiState.bookings.data?.bookings.isNullOrEmpty() ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
               CircularProgressIndicator()
             }
-        uiState.bookingsError != null && uiState.bookings.bookings.isEmpty() ->
+        uiState.bookings.error != null && uiState.bookings.data?.bookings.isNullOrEmpty() ->
             LibBookErrorState(
-                message = uiState.bookingsError,
+                message = uiState.bookings.error.orEmpty(),
                 onRetry = viewModel::loadBookings,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -91,10 +91,10 @@ fun LibBookBookingsScreen(viewModel: LibBookViewModel) {
                   }
                 }
               }
-              if (uiState.bookings.bookings.isEmpty()) {
+              if (uiState.bookings.data?.bookings.isNullOrEmpty()) {
                 item { Text("当前暂无图书馆座位预约", color = MaterialTheme.colorScheme.onSurfaceVariant) }
               } else {
-                items(uiState.bookings.bookings) { booking ->
+                items(uiState.bookings.data?.bookings.orEmpty()) { booking ->
                   LibBookBookingCard(
                       booking = booking,
                       isCanceling = uiState.cancelingBookingId == booking.id,

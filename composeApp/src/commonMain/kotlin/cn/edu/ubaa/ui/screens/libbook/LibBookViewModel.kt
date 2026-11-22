@@ -11,6 +11,7 @@ import cn.edu.ubaa.model.dto.LibBookReserveRequest
 import cn.edu.ubaa.model.dto.LibBookSeatDto
 import cn.edu.ubaa.model.dto.LibBookTimeSlotDto
 import cn.edu.ubaa.model.dto.cancelBlockedMessage
+import cn.edu.ubaa.ui.common.state.Loadable
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,26 +22,22 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
 data class LibBookUiState(
-    val isInitialLoading: Boolean = false,
+    val libraries: Loadable<List<LibBookLibraryDto>> = Loadable(),
     val isAreasLoading: Boolean = false,
     val isSeatsLoading: Boolean = false,
     val isSubmitting: Boolean = false,
-    val isBookingsLoading: Boolean = false,
-    val libraries: List<LibBookLibraryDto> = emptyList(),
     val areas: List<LibBookAreaDto> = emptyList(),
     val areaDetail: LibBookAreaDetailDto? = null,
     val seats: List<LibBookSeatDto> = emptyList(),
-    val bookings: LibBookBookingsResponse = LibBookBookingsResponse(),
+    val bookings: Loadable<LibBookBookingsResponse> = Loadable(),
     val selectedLibraryId: String? = null,
     val selectedStoreyId: String? = null,
     val selectedAreaId: String? = null,
     val selectedDay: String = "",
     val selectedSlotId: String? = null,
     val selectedSeatId: String? = null,
-    val initialError: String? = null,
     val areasError: String? = null,
     val seatsError: String? = null,
-    val bookingsError: String? = null,
     val actionMessage: String? = null,
     val cancelingBookingId: String? = null,
 )
@@ -83,8 +80,7 @@ class LibBookViewModel(
     viewModelScope.launch {
       _uiState.value =
           _uiState.value.copy(
-              isInitialLoading = true,
-              initialError = null,
+              libraries = _uiState.value.libraries.startLoading(),
               areasError = null,
               seatsError = null,
               actionMessage = null,
@@ -98,12 +94,10 @@ class LibBookViewModel(
             val storeyId = resolveStoreyId(libraries, libraryId, _uiState.value.selectedStoreyId)
             _uiState.value =
                 _uiState.value.copy(
-                    isInitialLoading = false,
-                    libraries = libraries,
+                    libraries = _uiState.value.libraries.success(libraries),
                     selectedLibraryId = libraryId,
                     selectedStoreyId = storeyId,
                     selectedDay = day,
-                    initialError = null,
                 )
             if (libraryId != null) {
               loadAreas(libraryId, storeyId, day)
@@ -112,15 +106,14 @@ class LibBookViewModel(
           .onFailure {
             _uiState.value =
                 _uiState.value.copy(
-                    isInitialLoading = false,
-                    initialError = it.message ?: "加载楼馆失败",
+                    libraries = _uiState.value.libraries.failure(it.message ?: "加载楼馆失败")
                 )
           }
     }
   }
 
   fun selectLibrary(libraryId: String) {
-    val libraries = _uiState.value.libraries
+    val libraries = _uiState.value.libraries.data.orEmpty()
     val storeyId = resolveStoreyId(libraries, libraryId, null)
     _uiState.value =
         _uiState.value.copy(
@@ -234,22 +227,19 @@ class LibBookViewModel(
   fun loadBookings(page: Int = 1, limit: Int = 20) {
     bookingsLoadedOnce = true
     viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isBookingsLoading = true, bookingsError = null)
+      _uiState.value = _uiState.value.copy(bookings = _uiState.value.bookings.startLoading())
       libBookApi
           .getBookings(page, limit)
           .onSuccess {
             _uiState.value =
                 _uiState.value.copy(
-                    isBookingsLoading = false,
-                    bookings = it,
-                    bookingsError = null,
+                    bookings = _uiState.value.bookings.success(it),
                 )
           }
           .onFailure {
             _uiState.value =
                 _uiState.value.copy(
-                    isBookingsLoading = false,
-                    bookingsError = it.message ?: "加载预约记录失败",
+                    bookings = _uiState.value.bookings.failure(it.message ?: "加载预约记录失败"),
                 )
           }
     }
@@ -258,7 +248,7 @@ class LibBookViewModel(
   fun cancelBooking(bookingId: String) {
     val current = _uiState.value
     if (current.cancelingBookingId == bookingId) return
-    val booking = current.bookings.bookings.firstOrNull { it.id == bookingId }
+    val booking = current.bookings.data?.bookings.orEmpty().firstOrNull { it.id == bookingId }
     val blockedMessage =
         booking?.cancelBlockedMessage() ?: if (bookingId.isBlank()) "预约记录不存在或已失效，请刷新后重试" else null
     if (blockedMessage != null) {
@@ -275,7 +265,10 @@ class LibBookViewModel(
                     cancelingBookingId = null,
                     actionMessage = it.message,
                 )
-            loadBookings(_uiState.value.bookings.page, _uiState.value.bookings.limit)
+            loadBookings(
+                _uiState.value.bookings.data?.page ?: 1,
+                _uiState.value.bookings.data?.limit ?: 20,
+            )
           }
           .onFailure {
             _uiState.value =
@@ -413,7 +406,7 @@ class LibBookViewModel(
 }
 
 val LibBookUiState.selectedLibrary: LibBookLibraryDto?
-  get() = libraries.firstOrNull { it.id == selectedLibraryId }
+  get() = libraries.data.orEmpty().firstOrNull { it.id == selectedLibraryId }
 
 val LibBookUiState.selectedArea: LibBookAreaDto?
   get() = areas.firstOrNull { it.id == selectedAreaId }

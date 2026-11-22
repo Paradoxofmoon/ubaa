@@ -124,10 +124,11 @@ fun LibBookReserveScreen(viewModel: LibBookViewModel, onSubmitSuccess: () -> Uni
   ) { paddingValues ->
     Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
       when {
-        uiState.isInitialLoading && uiState.libraries.isEmpty() -> LoadingBox("正在加载图书馆楼馆...")
-        uiState.initialError != null && uiState.libraries.isEmpty() ->
+        uiState.libraries.isLoading && uiState.libraries.data.isNullOrEmpty() ->
+            LoadingBox("正在加载图书馆楼馆...")
+        uiState.libraries.error != null && uiState.libraries.data.isNullOrEmpty() ->
             LibBookErrorState(
-                message = uiState.initialError,
+                message = uiState.libraries.error.orEmpty(),
                 onRetry = viewModel::loadLibraries,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -147,7 +148,7 @@ fun LibBookReserveScreen(viewModel: LibBookViewModel, onSubmitSuccess: () -> Uni
                     },
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                  items(uiState.libraries) { library ->
+                  items(uiState.libraries.data.orEmpty()) { library ->
                     FilterChip(
                         selected = library.id == uiState.selectedLibraryId,
                         onClick = { viewModel.selectLibrary(library.id) },
