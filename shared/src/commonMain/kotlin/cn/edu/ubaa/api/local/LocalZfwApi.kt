@@ -188,7 +188,7 @@ internal class LocalZfwApiBackend : ZfwApiBackend {
    *
    * 表格列结构（data-col-seq）： 1=产品名称, 2=计费策略, 3=已用流量, 4=已用时长, 6=免费流量剩余(不含套餐), 7=计费流量剩余(不含套餐), 12=结算日期
    */
-  private fun extractTrafficData(html: String): TrafficData {
+  internal fun extractTrafficData(html: String): TrafficData {
     // 边界安全：先逐表匹配每个 kv-grid-table（不跨 </table>），再取包含"免费流量剩余"表头的产品信息表。
     // 门户首页在线设备表排在产品信息表前面，若用跨表正则 [\s\S]*? 会从设备表吃到产品表，
     // 导致 PRODUCT_ROW_REGEX 抓到设备行（IP/MAC/下线按钮）而非产品数据行。

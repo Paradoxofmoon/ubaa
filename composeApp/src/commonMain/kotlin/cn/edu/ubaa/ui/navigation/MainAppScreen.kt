@@ -778,7 +778,6 @@ fun MainAppScreen(
                   onLibBookClick = { navigateTo(AppScreen.LIBBOOK_HOME) },
                   onCardClick = { navigateTo(AppScreen.CARD) },
                   onNetworkClick = { navigateTo(AppScreen.NETWORK) },
-                  onZfwClick = { navigateTo(AppScreen.ZFW) },
                   onElectricityClick = { navigateTo(AppScreen.ELECTRICITY) },
                   gridState = regularGridState,
               )

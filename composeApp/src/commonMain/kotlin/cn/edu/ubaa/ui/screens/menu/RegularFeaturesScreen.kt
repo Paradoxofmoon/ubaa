@@ -31,7 +31,6 @@ fun RegularFeaturesScreen(
     onLibBookClick: () -> Unit,
     onCardClick: () -> Unit,
     onNetworkClick: () -> Unit,
-    onZfwClick: () -> Unit,
     onElectricityClick: () -> Unit,
     gridState: LazyGridState,
     modifier: Modifier = Modifier,
@@ -131,7 +130,6 @@ fun RegularFeaturesScreen(
                 "libbook" -> onLibBookClick()
                 "card" -> onCardClick()
                 "network" -> onNetworkClick()
-                "zfw" -> onZfwClick()
                 "electricity" -> onElectricityClick()
               }
             },
