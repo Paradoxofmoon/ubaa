@@ -314,7 +314,7 @@ private fun TrafficSection(uiState: CampusNetUiState, onRefresh: () -> Unit) {
         )
       }
       InfoRow(
-          label = "剩余流量",
+          label = "免费流量剩余",
           value = "${formatGb(traffic.freeTrafficRemaining)} GB",
           emphasize = true,
       )
@@ -322,8 +322,16 @@ private fun TrafficSection(uiState: CampusNetUiState, onRefresh: () -> Unit) {
         InfoRow(label = "本月额度", value = "${formatGb(traffic.freeTrafficTotal)} GB")
       }
       traffic.usedTraffic?.let { InfoRow(label = "已用流量", value = "${formatGb(it)} GB") }
-      traffic.giftTrafficRemaining?.let { InfoRow(label = "赠送剩余", value = "${formatGb(it)} GB") }
-      traffic.paidTrafficRemaining?.let { InfoRow(label = "计费剩余", value = "${formatGb(it)} GB") }
+      traffic.usedSeconds?.let { InfoRow(label = "已用时长", value = formatSeconds(it)) }
+      traffic.giftTrafficRemaining?.let { InfoRow(label = "赠送流量剩余", value = "${formatGb(it)} GB") }
+      // 计费流量：优先显示「剩余」，门户只给总额时退回显示总额，都没有则显式说明未提供
+      val paidRemaining = traffic.paidTrafficRemaining
+      val paidTotal = traffic.paidTraffic
+      when {
+        paidRemaining != null -> InfoRow(label = "计费流量剩余", value = "${formatGb(paidRemaining)} GB")
+        paidTotal != null -> InfoRow(label = "计费流量", value = "${formatGb(paidTotal)} GB")
+        else -> InfoRow(label = "计费流量剩余", value = "门户未提供")
+      }
       traffic.billingPolicy?.let { InfoRow(label = "计费策略", value = it) }
       OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("刷新流量") }
     }
@@ -436,6 +444,14 @@ private fun CaptchaRow(
         modifier = Modifier.weight(1f),
     )
   }
+}
+
+/** 秒 → 「X 小时 Y 分」/「Y 分」。 */
+private fun formatSeconds(seconds: Long): String {
+  if (seconds <= 0) return "0 分"
+  val hours = seconds / 3600
+  val minutes = (seconds % 3600) / 60
+  return if (hours > 0) "${hours} 小时 ${minutes} 分" else "${minutes} 分"
 }
 
 private fun formatGb(value: Double): String {

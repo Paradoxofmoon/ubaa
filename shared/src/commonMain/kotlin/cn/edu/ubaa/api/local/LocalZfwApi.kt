@@ -213,12 +213,32 @@ internal class LocalZfwApiBackend : ZfwApiBackend {
       return cellRegex.find(rowHtml)?.groupValues?.getOrNull(1)?.trim().orEmpty()
     }
 
-    val usedRaw = cell(3) // 已用流量
-    val usedSecondsRaw = cell(4) // 已用时长
-    val freeRemainingRaw = cell(6) // 免费流量剩余
-    val paidRemainingRaw = cell(7) // 计费流量剩余
-    val settleDateRaw = cell(12) // 结算日期
-    val billingPolicyRaw = cell(2) // 计费策略
+    /**
+     * 按表头文案解析列序号，找不到时回落到历史固定序号。
+     *
+     * 门户的列顺序不是契约：一旦学校加/删列，写死的 `data-col-seq` 就会错位（表现为「计费流量剩余」等字段 突然为空）。这里优先读表头，只有表头缺失才用旧序号。
+     */
+    fun columnSeq(label: String, fallback: Int): Int {
+      val thRegex =
+          Regex(
+              """<th[^>]*data-col-seq=["'](\d+)["'][^>]*>([\s\S]*?)</th>""",
+              RegexOption.IGNORE_CASE,
+          )
+      val plain = Regex("<[^>]+>")
+      return thRegex
+          .findAll(tableHtml)
+          .firstOrNull { it.groupValues[2].replace(plain, "").contains(label) }
+          ?.groupValues
+          ?.get(1)
+          ?.toIntOrNull() ?: fallback
+    }
+
+    val usedRaw = cell(columnSeq("已用流量", 3)) // 已用流量
+    val usedSecondsRaw = cell(columnSeq("已用时长", 4)) // 已用时长
+    val freeRemainingRaw = cell(columnSeq("免费流量剩余", 6)) // 免费流量剩余
+    val paidRemainingRaw = cell(columnSeq("计费流量剩余", 7)) // 计费流量剩余
+    val settleDateRaw = cell(columnSeq("结算日期", 12)) // 结算日期
+    val billingPolicyRaw = cell(columnSeq("计费策略", 2)) // 计费策略
 
     return TrafficData(
         usedTraffic = parseGb(usedRaw),
