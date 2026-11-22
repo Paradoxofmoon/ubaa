@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cn.edu.ubaa.api.feature.SigninApi
 import cn.edu.ubaa.model.dto.SigninClassDto
+import cn.edu.ubaa.ui.common.state.Loadable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,9 +12,7 @@ import kotlinx.coroutines.launch
 
 /** 课堂签到模块 UI 状态。 */
 data class SigninUiState(
-    val isLoading: Boolean = false,
-    val classes: List<SigninClassDto> = emptyList(),
-    val error: String? = null,
+    val classes: Loadable<List<SigninClassDto>> = Loadable(),
     /** 签到操作的结果提示（如“签到成功”）。 */
     val signinResult: String? = null,
     /** 当前正在执行签到的课程 ID（用于显示局部加载状态）。 */
@@ -41,12 +40,18 @@ class SigninViewModel(
   fun loadTodayClasses() {
     loadedOnce = true
     viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+      _uiState.value = _uiState.value.copy(classes = _uiState.value.classes.startLoading())
       signinApi
           .getTodayClasses()
-          .onSuccess { _uiState.value = _uiState.value.copy(isLoading = false, classes = it.data) }
+          .onSuccess { result ->
+            _uiState.value =
+                _uiState.value.copy(classes = _uiState.value.classes.success(result.data))
+          }
           .onFailure {
-            _uiState.value = _uiState.value.copy(isLoading = false, error = it.message ?: "加载课程失败")
+            _uiState.value =
+                _uiState.value.copy(
+                    classes = _uiState.value.classes.failure(it.message ?: "加载课程失败")
+                )
           }
     }
   }

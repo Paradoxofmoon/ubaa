@@ -9,6 +9,7 @@ import cn.edu.ubaa.api.local.extractCashierUrl
 import cn.edu.ubaa.model.dto.BusSessionUserDto
 import cn.edu.ubaa.model.dto.BusShiftDto
 import cn.edu.ubaa.model.dto.BusTicketDetailDto
+import cn.edu.ubaa.ui.common.state.Loadable
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.async
@@ -19,15 +20,11 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
 data class BusUiState(
-    val isInitialLoading: Boolean = false,
-    val initialError: String? = null,
-    val dates: List<String> = emptyList(),
+    val dates: Loadable<List<String>> = Loadable(),
     val selectedDate: String = "",
     val origin: String = "学院路",
     val terminal: String = "沙河",
-    val shifts: List<BusShiftDto> = emptyList(),
-    val isSearchingShifts: Boolean = false,
-    val shiftsError: String? = null,
+    val shifts: Loadable<List<BusShiftDto>> = Loadable(),
     val selectedShift: BusShiftDto? = null,
     val ticketDetail: BusTicketDetailDto? = null,
     val isTicketDetailLoading: Boolean = false,
@@ -64,9 +61,9 @@ class BusViewModel(
 
   fun loadInitialData(forceRefresh: Boolean = false) {
     if (!forceRefresh && initialLoadedOnce) return
-    if (_uiState.value.isInitialLoading) return
+    if (_uiState.value.dates.isLoading) return
     initialLoadedOnce = true
-    _uiState.value = _uiState.value.copy(isInitialLoading = true, initialError = null)
+    _uiState.value = _uiState.value.copy(dates = _uiState.value.dates.startLoading())
     viewModelScope.launch {
       val index = async { busApi.getIndexPage() }
       val user = async { busApi.getSessionUser() }
@@ -75,7 +72,9 @@ class BusViewModel(
       val page =
           indexResult.getOrElse { error ->
             _uiState.value =
-                _uiState.value.copy(isInitialLoading = false, initialError = error.message)
+                _uiState.value.copy(
+                    dates = _uiState.value.dates.failure(error.message ?: "加载班车日期失败")
+                )
             return@launch
           }
       val userDto = userResult.getOrNull()
@@ -86,8 +85,7 @@ class BusViewModel(
               ?: today
       _uiState.value =
           _uiState.value.copy(
-              isInitialLoading = false,
-              dates = page.shiftsDateList,
+              dates = _uiState.value.dates.success(page.shiftsDateList),
               selectedDate = defaultDate,
               sessionUser = userDto,
           )
@@ -104,7 +102,7 @@ class BusViewModel(
             selectedDate = date,
             selectedShift = null,
             ticketDetail = null,
-            shiftsError = null,
+            shifts = _uiState.value.shifts.reset(),
         )
     searchShiftsInternal()
   }
@@ -122,8 +120,8 @@ class BusViewModel(
     val s = _uiState.value
     val date = s.selectedDate
     if (date.isBlank()) return
-    if (s.isSearchingShifts) return
-    _uiState.value = s.copy(isSearchingShifts = true, shiftsError = null)
+    if (s.shifts.isLoading) return
+    _uiState.value = s.copy(shifts = s.shifts.startLoading())
     viewModelScope.launch {
       busApi
           .searchShifts(s.origin, s.terminal, date)
@@ -131,21 +129,21 @@ class BusViewModel(
             if (!response.success) {
               _uiState.value =
                   _uiState.value.copy(
-                      isSearchingShifts = false,
-                      shifts = emptyList(),
-                      shiftsError = response.message.ifBlank { "当前日期没有可预约班次" },
+                      shifts =
+                          _uiState.value.shifts.failure(response.message.ifBlank { "当前日期没有可预约班次" })
                   )
               return@onSuccess
             }
             _uiState.value =
-                _uiState.value.copy(
-                    isSearchingShifts = false,
-                    shifts = response.list,
-                    shiftsError = if (response.list.isEmpty()) "当前日期没有可预约班次" else null,
-                )
+                if (response.list.isEmpty()) {
+                  _uiState.value.copy(shifts = _uiState.value.shifts.failure("当前日期没有可预约班次"))
+                } else {
+                  _uiState.value.copy(shifts = _uiState.value.shifts.success(response.list))
+                }
           }
           .onFailure { e ->
-            _uiState.value = _uiState.value.copy(isSearchingShifts = false, shiftsError = e.message)
+            _uiState.value =
+                _uiState.value.copy(shifts = _uiState.value.shifts.failure(e.message ?: "加载班次失败"))
           }
     }
   }

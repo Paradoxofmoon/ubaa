@@ -44,20 +44,20 @@ fun SigninScreen(viewModel: SigninViewModel) {
       // )
 
       when {
-        uiState.isLoading ->
+        uiState.classes.isLoading ->
             Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-        uiState.error != null ->
+        uiState.classes.error != null ->
             Box(Modifier.fillMaxSize(), Alignment.Center) {
-              Text(text = uiState.error!!, color = MaterialTheme.colorScheme.error)
+              Text(text = uiState.classes.error.orEmpty(), color = MaterialTheme.colorScheme.error)
             }
-        uiState.classes.isEmpty() ->
+        uiState.classes.data.isNullOrEmpty() ->
             Box(Modifier.fillMaxSize(), Alignment.Center) { Text("今日无课程安排") }
         else -> {
           LazyColumn(
               verticalArrangement = Arrangement.spacedBy(16.dp),
               modifier = Modifier.fillMaxSize(),
           ) {
-            items(uiState.classes) { clazz ->
+            items(uiState.classes.data.orEmpty()) { clazz ->
               SigninClassCard(
                   clazz,
                   { viewModel.performSignin(clazz.courseId) },

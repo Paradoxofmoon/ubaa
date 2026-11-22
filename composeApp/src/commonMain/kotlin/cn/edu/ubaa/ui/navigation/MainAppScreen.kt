@@ -303,7 +303,7 @@ fun MainAppScreen(
           spocUiState.assignments.data,
           judgeUiState.assignments.data,
           cgyyUiState.orders.content,
-          signinUiState.classes,
+          signinUiState.classes.data,
           ygdkUiState.overview,
           currentWeek,
           ygdkUiState.homeReminderEnabled,
@@ -316,7 +316,7 @@ fun MainAppScreen(
             spocAssignments = spocUiState.assignments.data?.assignments.orEmpty(),
             judgeAssignments = judgeUiState.assignments.data?.assignments.orEmpty(),
             cgyyOrders = cgyyUiState.orders.content,
-            signinClasses = signinUiState.classes,
+            signinClasses = signinUiState.classes.data.orEmpty(),
             ygdkOverview = ygdkUiState.overview,
             currentWeek = currentWeek,
             ygdkReminderEnabled = ygdkUiState.homeReminderEnabled,
@@ -332,7 +332,7 @@ fun MainAppScreen(
     if (judgeUiState.assignments.isLoading || judgeUiState.assignments.isRefreshing)
         add(HomeTodoSource.JUDGE)
     if (cgyyUiState.isOrdersLoading) add(HomeTodoSource.CGYY)
-    if (signinUiState.isLoading) add(HomeTodoSource.SIGNIN)
+    if (signinUiState.classes.isLoading) add(HomeTodoSource.SIGNIN)
     if (shouldLoadYgdkHomeOverview && ygdkUiState.isLoading) add(HomeTodoSource.YGDK)
   }
   val homeTodoLoading = homeTodoLoadingSources.isNotEmpty()
@@ -345,7 +345,7 @@ fun MainAppScreen(
     if (spocUiState.error != null) add(HomeTodoSource.SPOC)
     if (judgeUiState.assignments.error != null) add(HomeTodoSource.JUDGE)
     if (cgyyUiState.ordersError != null) add(HomeTodoSource.CGYY)
-    if (signinUiState.error != null) add(HomeTodoSource.SIGNIN)
+    if (signinUiState.classes.error != null) add(HomeTodoSource.SIGNIN)
     if (shouldLoadYgdkHomeOverview && ygdkUiState.loadError != null) add(HomeTodoSource.YGDK)
   }
 

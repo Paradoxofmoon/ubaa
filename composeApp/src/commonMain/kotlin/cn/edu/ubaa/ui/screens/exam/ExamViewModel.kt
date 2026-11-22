@@ -7,6 +7,7 @@ import cn.edu.ubaa.model.dto.ExamArrangementData
 import cn.edu.ubaa.model.dto.Term
 import cn.edu.ubaa.repository.GlobalTermRepository
 import cn.edu.ubaa.repository.TermRepository
+import cn.edu.ubaa.ui.common.state.Loadable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,7 +36,7 @@ class ExamViewModel(
   fun loadTerms(forceRefresh: Boolean = false) {
     loadedOnce = true
     viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+      _uiState.value = _uiState.value.copy(examData = _uiState.value.examData.startLoading())
 
       termRepository
           .getTerms(forceRefresh)
@@ -43,16 +44,16 @@ class ExamViewModel(
             val selectedTerm = terms.find { it.selected } ?: terms.firstOrNull()
             _uiState.value =
                 _uiState.value.copy(
-                    isLoading = false,
                     terms = terms,
                     selectedTerm = selectedTerm,
-                    error = null,
                 )
             selectedTerm?.let { loadExams(it.itemCode) }
           }
           .onFailure { exception ->
             _uiState.value =
-                _uiState.value.copy(isLoading = false, error = exception.message ?: "加载学期信息失败")
+                _uiState.value.copy(
+                    examData = _uiState.value.examData.failure(exception.message ?: "加载学期信息失败")
+                )
           }
     }
   }
@@ -66,26 +67,26 @@ class ExamViewModel(
 
   private fun loadExams(termCode: String) {
     viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+      _uiState.value = _uiState.value.copy(examData = _uiState.value.examData.startLoading())
 
       scheduleApi
           .getExamArrangement(termCode)
           .onSuccess { examData ->
             _uiState.value =
-                _uiState.value.copy(isLoading = false, examData = examData, error = null)
+                _uiState.value.copy(examData = _uiState.value.examData.success(examData))
           }
           .onFailure { exception ->
             _uiState.value =
-                _uiState.value.copy(isLoading = false, error = exception.message ?: "加载考试信息失败")
+                _uiState.value.copy(
+                    examData = _uiState.value.examData.failure(exception.message ?: "加载考试信息失败")
+                )
           }
     }
   }
 }
 
 data class ExamUiState(
-    val isLoading: Boolean = false,
     val terms: List<Term> = emptyList(),
     val selectedTerm: Term? = null,
-    val examData: ExamArrangementData? = null,
-    val error: String? = null,
+    val examData: Loadable<ExamArrangementData> = Loadable(),
 )

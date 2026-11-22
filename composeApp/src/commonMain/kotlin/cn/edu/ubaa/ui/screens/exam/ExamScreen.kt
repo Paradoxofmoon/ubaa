@@ -27,20 +27,20 @@ fun ExamScreen(viewModel: ExamViewModel) {
 
   Box(modifier = Modifier.fillMaxSize()) {
     when {
-      uiState.isLoading -> {
+      uiState.examData.isLoading -> {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           CircularProgressIndicator()
         }
       }
-      uiState.error != null -> {
+      uiState.examData.error != null -> {
         Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-          Text(text = "加载失败: ${uiState.error}", color = MaterialTheme.colorScheme.error)
+          Text(text = "加载失败: ${uiState.examData.error}", color = MaterialTheme.colorScheme.error)
         }
       }
-      uiState.examData != null -> {
+      uiState.examData.data != null -> {
         ExamTimelineList(
-            arranged = uiState.examData!!.arranged,
-            notArranged = uiState.examData!!.notArranged,
+            arranged = uiState.examData.data!!.arranged,
+            notArranged = uiState.examData.data!!.notArranged,
         )
       }
     }

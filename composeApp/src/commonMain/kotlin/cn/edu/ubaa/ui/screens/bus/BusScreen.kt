@@ -74,7 +74,7 @@ fun BusScreen(
     }
   }
 
-  val initialError = uiState.initialError
+  val initialError = uiState.dates.error
   Box(modifier = modifier.fillMaxSize()) {
     Column(
         modifier =
@@ -83,11 +83,11 @@ fun BusScreen(
                 .padding(horizontal = 12.dp),
     ) {
       when {
-        uiState.isInitialLoading && uiState.dates.isEmpty() ->
+        uiState.dates.isLoading && uiState.dates.data.isNullOrEmpty() ->
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
               CircularProgressIndicator()
             }
-        initialError != null && uiState.dates.isEmpty() ->
+        initialError != null && uiState.dates.data.isNullOrEmpty() ->
             Column(
                 modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -117,7 +117,7 @@ fun BusScreen(
               onSwap = viewModel::swapDirection,
           )
           DateSelector(
-              dates = uiState.dates,
+              dates = uiState.dates.data.orEmpty(),
               selectedDate = uiState.selectedDate,
               onSelectDate = viewModel::selectDate,
           )
@@ -138,16 +138,16 @@ fun BusScreen(
               Text("刷新")
             }
           }
-          val shiftsError = uiState.shiftsError
+          val shiftsError = uiState.shifts.error
           when {
-            uiState.isSearchingShifts && uiState.shifts.isEmpty() ->
+            uiState.shifts.isLoading && uiState.shifts.data.isNullOrEmpty() ->
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                   CircularProgressIndicator()
                 }
-            shiftsError != null && uiState.shifts.isEmpty() ->
+            shiftsError != null && uiState.shifts.data.isNullOrEmpty() ->
                 Text(
                     shiftsError,
                     color = MaterialTheme.colorScheme.error,
@@ -156,7 +156,7 @@ fun BusScreen(
                 )
             else ->
                 ShiftList(
-                    shifts = uiState.shifts,
+                    shifts = uiState.shifts.data.orEmpty(),
                     selected = uiState.selectedShift,
                     onSelect = viewModel::selectShift,
                 )
