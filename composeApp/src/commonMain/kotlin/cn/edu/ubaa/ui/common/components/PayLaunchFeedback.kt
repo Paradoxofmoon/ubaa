@@ -1,5 +1,10 @@
 package cn.edu.ubaa.ui.common.components
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+
 /**
  * 支付唤起阶段。
  *
@@ -40,4 +45,32 @@ fun payLaunchNotice(phase: PayLaunchPhase, channel: String?): PayNotice? {
     PayLaunchPhase.Launched -> PayNotice(NoticeKind.Success, "已唤起${app}，请在${app}内完成支付，完成后回到本页查看结果。")
     PayLaunchPhase.Failed -> PayNotice(NoticeKind.Error, "没能打开${app}。可返回重试，或改用微信小程序缴费。", "知道了")
   }
+}
+
+/**
+ * 弹窗形态的支付唤起反馈，供没有合适内联位置放提示条的页面（场馆预约、抢场）复用。
+ *
+ * 只在「已唤起」和「失败」两个阶段弹：这两态才需要用户决策。其中「已唤起」给的是 **重放同一笔订单 scheme** 的「没反应？再试一次」，不会重新下单。
+ */
+@Composable
+fun PayLaunchNoticeDialog(
+    pay: PayLaunchState,
+    channel: String?,
+    onDismiss: () -> Unit,
+) {
+  if (pay.phase != PayLaunchPhase.Launched && pay.phase != PayLaunchPhase.Failed) return
+  val notice = pay.notice(channel) ?: return
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text(if (pay.phase == PayLaunchPhase.Launched) "支付已发起" else "支付未打开") },
+      text = { Text(notice.text) },
+      confirmButton = {
+        TextButton(
+            onClick = { if (pay.phase == PayLaunchPhase.Launched) pay.retry() else onDismiss() }
+        ) {
+          Text(notice.actionLabel ?: "确定")
+        }
+      },
+      dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+  )
 }

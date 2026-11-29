@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.local.decodeCgyyCaptchaImage
+import cn.edu.ubaa.ui.common.components.InlineNotice
+import cn.edu.ubaa.ui.common.components.PayLaunchPhase
+import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 import cn.edu.ubaa.ui.screens.sport.cgyyCaptchaImageBitmap
@@ -60,11 +64,15 @@ fun BusScreen(
   // 支付：复用校园卡/电费同款隐藏 WebView，按用户选择的渠道自动唤起对应支付 App
   // ccpayReady：等 cc-pay 会话后台预热完成 + 用户选定渠道后才渲染收银台。
   val cashierUrl = uiState.pendingCashierUrl
+  val pay = rememberPayLaunch(cashierUrl)
   if (cashierUrl != null && !uiState.payChannelPending && uiState.ccpayReady) {
     SchemeTriggerWebView(
         cashierUrl = cashierUrl,
         channel = uiState.pendingChannel,
-        onDiagnose = {},
+        onDiagnose = pay::onDiagnose,
+        onSchemeTriggered = pay::onSchemeTriggered,
+        onLoginRequired = pay::onLoginRequired,
+        // 只清 WebView；pay 状态留到用户确认结果，否则「再试一次」失效
         onConsumed = viewModel::clearPendingPay,
     )
   }
@@ -182,6 +190,30 @@ fun BusScreen(
           }
           Spacer(Modifier.height(24.dp))
         }
+      }
+    }
+
+    // 支付唤起反馈：微信/支付宝首次唤起可能只打开 App 不进支付页，
+    // 这里给出「没反应？再试一次」——重放同一笔订单的 scheme，不会重新下单。
+    pay.notice(uiState.pendingChannel)?.let { notice ->
+      Surface(
+          color = MaterialTheme.colorScheme.surface,
+          tonalElevation = 3.dp,
+          modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+      ) {
+        InlineNotice(
+            kind = notice.kind,
+            text = notice.text,
+            actionLabel = notice.actionLabel,
+            onAction = {
+              if (pay.phase == PayLaunchPhase.Launched) {
+                pay.retry()
+              } else {
+                pay.reset()
+                viewModel.clearPendingPay()
+              }
+            },
+        )
       }
     }
   }

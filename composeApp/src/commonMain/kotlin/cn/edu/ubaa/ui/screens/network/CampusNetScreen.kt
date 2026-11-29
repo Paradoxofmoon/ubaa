@@ -77,7 +77,7 @@ fun CampusNetScreen(
     modifier: Modifier = Modifier,
 ) {
   var showChannelPicker by remember { mutableStateOf(false) }
-  val pay = rememberPayLaunch(uiState.pendingCashierUrl, uiState.pendingChannel)
+  val pay = rememberPayLaunch(uiState.pendingCashierUrl)
 
   if (uiState.pendingCashierUrl != null && !uiState.payChannelPending) {
     SchemeTriggerWebView(
@@ -87,7 +87,7 @@ fun CampusNetScreen(
         onSchemeTriggered = pay::onSchemeTriggered,
         onLoginRequired = pay::onLoginRequired,
         onConsumed = {
-          pay.reset()
+          // 只清 WebView；pay 状态要留到用户确认支付结果，否则「再试一次」会随状态丢失而失效
           onClearPendingPay()
         },
     )

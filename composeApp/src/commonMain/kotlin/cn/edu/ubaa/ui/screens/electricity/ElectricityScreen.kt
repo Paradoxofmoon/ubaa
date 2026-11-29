@@ -22,8 +22,8 @@ import cn.edu.ubaa.ui.common.components.LoadingBlock
 import cn.edu.ubaa.ui.common.components.NoticeKind
 import cn.edu.ubaa.ui.common.components.PageSection
 import cn.edu.ubaa.ui.common.components.PayLaunchPhase
-import cn.edu.ubaa.ui.common.components.classifyPayDiagnostic
-import cn.edu.ubaa.ui.common.components.payLaunchNotice
+import cn.edu.ubaa.ui.common.components.PayLaunchState
+import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.common.util.formatMoney
 import cn.edu.ubaa.ui.common.util.rememberPayOpener
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
@@ -56,12 +56,8 @@ fun ElectricityScreen(
 
   val cashierUrl = uiState.pendingCashierUrl
   val channel = uiState.pendingChannel
-  var payPhase by
-      remember(cashierUrl) {
-        mutableStateOf(if (cashierUrl != null) PayLaunchPhase.Launching else PayLaunchPhase.Idle)
-      }
+  val pay = rememberPayLaunch(cashierUrl)
   val payLog = remember { StringBuilder() }
-  var payLoginRequired by remember(cashierUrl) { mutableStateOf(false) }
   val openPayScheme = rememberPayOpener()
 
   // 隐藏 WebView 负责加载收银台并自动点支付渠道；技术细节只落文件与日志，不再糊到用户界面上。
@@ -73,11 +69,12 @@ fun ElectricityScreen(
           platformLog("ELECPAY", msg)
           if (payLog.length < 4000) payLog.append(msg).append('\n')
           DebugFileSink.write("elec_pay_status.txt", payLog.toString())
-          classifyPayDiagnostic(msg)?.let { payPhase = it }
+          pay.onDiagnose(msg)
         },
-        onLoginRequired = { payLoginRequired = true },
+        onSchemeTriggered = pay::onSchemeTriggered,
+        onLoginRequired = pay::onLoginRequired,
         onConsumed = {
-          payPhase = PayLaunchPhase.Idle
+          // 只清 WebView；支付状态留到用户确认结果，否则提示条消失、无法重放同一笔订单
           onClearPendingPay()
         },
     )
@@ -121,19 +118,19 @@ fun ElectricityScreen(
     }
 
     PayStatusTray(
-        phase = payPhase,
+        pay = pay,
         channel = channel,
         onDismiss = {
-          payPhase = PayLaunchPhase.Idle
+          pay.reset()
           onClearPendingPay()
         },
     )
   }
 
   // 校园支付登录态失效（学校统一身份认证故障）→ 引导改走微信小程序完成缴费
-  if (payLoginRequired) {
+  if (pay.loginRequired) {
     AlertDialog(
-        onDismissRequest = { payLoginRequired = false },
+        onDismissRequest = { pay.dismissLoginRequired() },
         title = { Text("校园支付需要重新登录") },
         text = {
           Text("学校统一身份认证（SSO）当前无法完成登录，App 内暂时无法唤起微信支付。\n\n" + "可改用微信「北京航空航天大学」小程序完成电费缴纳，或稍后在本页重试。")
@@ -141,33 +138,33 @@ fun ElectricityScreen(
         confirmButton = {
           TextButton(
               onClick = {
-                payLoginRequired = false
+                pay.dismissLoginRequired()
                 openPayScheme("weixin://dl/business/?appid=$BUAA_MINI_PROGRAM_APPID")
               }
           ) {
             Text("打开微信小程序")
           }
         },
-        dismissButton = { TextButton(onClick = { payLoginRequired = false }) { Text("稍后重试") } },
+        dismissButton = { TextButton(onClick = { pay.dismissLoginRequired() }) { Text("稍后重试") } },
     )
   }
 }
 
-/** 底部支付状态条：把「正在拉起微信 / 已唤起 / 未成功」做成一条明确的进度反馈。 */
+/**
+ * 底部支付状态条：把「正在拉起微信 / 已唤起 / 未成功」做成一条明确的进度反馈。
+ *
+ * 「已唤起」阶段给的是重放同一笔订单 scheme 的「没反应？再试一次」——微信 WAP 支付首次唤起 可能只打开微信不进支付页，重试必须复用同一笔订单，不能重新下单。
+ */
 @Composable
-private fun PayStatusTray(
-    phase: PayLaunchPhase,
-    channel: String?,
-    onDismiss: () -> Unit,
-) {
-  val notice = payLaunchNotice(phase, channel) ?: return
+private fun PayStatusTray(pay: PayLaunchState, channel: String?, onDismiss: () -> Unit) {
+  val notice = pay.notice(channel) ?: return
   Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
       InlineNotice(
           kind = notice.kind,
           text = notice.text,
           actionLabel = notice.actionLabel,
-          onAction = onDismiss,
+          onAction = { if (pay.phase == PayLaunchPhase.Launched) pay.retry() else onDismiss() },
       )
     }
   }

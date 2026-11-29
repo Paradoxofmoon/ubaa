@@ -10,6 +10,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.LoadingBlock
 import cn.edu.ubaa.ui.common.components.NoticeKind
+import cn.edu.ubaa.ui.common.components.PayLaunchNoticeDialog
+import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 import cn.edu.ubaa.ui.screens.cgyy.CgyyEntryCodeScreen
@@ -188,13 +190,27 @@ fun SportScreen(
       // 场馆支付：cc-pay 收银台 → 隐藏 WebView 自动唤起微信/支付宝（复用校车/电费同款机制）
       // ccpayReady：等 cc-pay 会话后台预热完成 + 用户选定渠道后才渲染，避免收银台页无会话。
       val payCashierUrl = uiState.payCashierUrl
+      val pay = rememberPayLaunch(payCashierUrl)
       if (payCashierUrl != null && !uiState.payChannelPending && uiState.ccpayReady) {
         SchemeTriggerWebView(
             cashierUrl = payCashierUrl,
             channel = uiState.payChannel,
+            onDiagnose = pay::onDiagnose,
+            onSchemeTriggered = pay::onSchemeTriggered,
+            onLoginRequired = pay::onLoginRequired,
+            // 只清 WebView；pay 状态留到用户确认结果，否则「再试一次」失效
             onConsumed = viewModel::clearVenuePay,
         )
       }
+      // 支付唤起反馈：首次唤起可能只打开微信不进支付页，这里可重放同一笔订单的 scheme
+      PayLaunchNoticeDialog(
+          pay = pay,
+          channel = uiState.payChannel,
+          onDismiss = {
+            pay.reset()
+            viewModel.clearVenuePay()
+          },
+      )
       if (uiState.payChannelPending && payCashierUrl != null) {
         SportPayChannelDialog(
             onChooseWx = { viewModel.chooseVenuePayChannel("wx") },

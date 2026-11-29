@@ -1,6 +1,7 @@
 package cn.edu.ubaa.ui.common.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,31 +14,44 @@ import cn.edu.ubaa.ui.component.SchemeTriggerWebView
  * 一次支付唤起过程的统一状态。
  *
  * 背景：收银台是「1dp 隐藏 WebView + 注入 JS 自动点支付渠道」，用户看不到中间过程。微信 WAP 支付在 **首次唤起**时有概率只打开微信却不进支付页（微信侧刚生成的
- * prepay_id 还没索引好 / 进程冷启动）， 收银台自身会在 5 秒后重新加载并再点一次——用户体感就是「第一次失败、第二次莫名成功」。
+ * prepay_id 还没索引好 / 进程冷启动）， 收银台自身会在几秒后重新加载同一收银台页并再点一次——用户体感就是「第一次失败、第二次莫名成功」。
  *
- * 所以每个支付页都必须做到两件事，缺一不可：
- * 1. 明确告诉用户当前在哪个阶段（而不是静默无反应）；
- * 2. 唤起后提供「没反应？再试一次」，让用户不必等收银台的 5 秒自动重试。
+ * 两个硬约束决定了这里的实现方式：
+ * 1. **重试必须复用同一笔订单**：cc-pay 的旧订单未关闭时开新单会失败，所以「再试一次」只能重放 已捕获的 scheme（同一 prepay_id），绝不能重新加载收银台或重新下单。
+ * 2. **重试要在收银台 WebView 被清理之后仍然可用**：`onConsumed` 一到就会卸载隐藏 WebView， 但用户可能几秒后才意识到「微信没开」。因此 scheme
+ *    与阶段状态必须独立于 WebView 生命周期保存。
  *
- * 这个类把这些接线收敛到一处，各支付页只需 [rememberPayLaunch] + [PayLaunchState.notice] 两行。
+ * 各支付页用法：
+ *
+ * ```
+ * val pay = rememberPayLaunch(cashierUrl)
+ * if (cashierUrl != null) {
+ *   SchemeTriggerWebView(..., onDiagnose = pay::onDiagnose,
+ *       onSchemeTriggered = pay::onSchemeTriggered, onLoginRequired = pay::onLoginRequired,
+ *       onConsumed = { onClearPendingPay() })   // 只清 WebView，不要清 pay
+ * }
+ * pay.notice(channel)?.let { InlineNotice(...) }   // 独立于 WebView 渲染
+ * ```
  */
 @Stable
-class PayLaunchState
-internal constructor(
-    private val opener: (String) -> Boolean,
-    cashierUrl: String?,
-) {
-  var phase by
-      mutableStateOf(if (cashierUrl != null) PayLaunchPhase.Launching else PayLaunchPhase.Idle)
+class PayLaunchState internal constructor(private val opener: (String) -> Boolean) {
+  var phase by mutableStateOf(PayLaunchPhase.Idle)
     private set
 
-  /** 最近一次捕获到的支付 scheme；用于「再试一次」直接重放。 */
+  /** 最近一次捕获到的支付 scheme；用于「再试一次」直接重放同一笔订单。 */
   var lastScheme by mutableStateOf<String?>(null)
     private set
 
   /** 收银台落到了 cc-pay 登录页（校园支付 SSO 会话不可用，此时必然唤不起支付 App）。 */
   var loginRequired by mutableStateOf(false)
     private set
+
+  /** 新一轮支付开始（收银台地址就绪）。 */
+  fun start() {
+    phase = PayLaunchPhase.Launching
+    lastScheme = null
+    loginRequired = false
+  }
 
   /** 接 [SchemeTriggerWebView] 的 onDiagnose。 */
   fun onDiagnose(message: String) {
@@ -56,7 +70,7 @@ internal constructor(
     phase = PayLaunchPhase.Failed
   }
 
-  /** 用户点「没反应？再试一次」：直接把上次的 scheme 重放一次。 */
+  /** 用户点「没反应？再试一次」：重放同一 scheme（同一笔订单），不重新下单。 */
   fun retry() {
     val scheme = lastScheme ?: return
     phase = if (opener(scheme)) PayLaunchPhase.Launched else PayLaunchPhase.Failed
@@ -66,12 +80,15 @@ internal constructor(
     loginRequired = false
   }
 
+  /** 用户主动结束这次支付（关闭提示条）。 */
   fun reset() {
     phase = PayLaunchPhase.Idle
+    lastScheme = null
+    loginRequired = false
   }
 
   /**
-   * 提示条内容。Launched 阶段额外给出「没反应？再试一次」，因为这是首次唤起失败最常见、也最容易自救的时机。
+   * 提示条内容。Launched 阶段额外给出「没反应？再试一次」——这是首次唤起失败最常见、也最容易自救的时机， 且重试复用同一订单，不会因为「旧单未关闭」而下单失败。
    *
    * @param channel wx / ali
    */
@@ -84,11 +101,14 @@ internal constructor(
 /**
  * 记住一次支付唤起过程的状态。
  *
- * @param cashierUrl 收银台地址；变化时重置为「正在拉起」。
- * @param channel 支付渠道（wx / ali），仅用于文案。
+ * 状态不随 [cashierUrl] 消失而销毁：收银台 WebView 被清理后，「再试一次」仍需重放同一笔订单。 新的收银台地址到来时才重置为「正在拉起」。
+ *
+ * @param cashierUrl 当前收银台地址；null 表示本轮支付已结束（状态保留，直到调用 [PayLaunchState.reset]）。
  */
 @Composable
-fun rememberPayLaunch(cashierUrl: String?, channel: String?): PayLaunchState {
+fun rememberPayLaunch(cashierUrl: String?): PayLaunchState {
   val opener = rememberPayOpener()
-  return remember(cashierUrl) { PayLaunchState(opener, cashierUrl) }
+  val state = remember { PayLaunchState(opener) }
+  LaunchedEffect(cashierUrl) { if (cashierUrl != null) state.start() }
+  return state
 }

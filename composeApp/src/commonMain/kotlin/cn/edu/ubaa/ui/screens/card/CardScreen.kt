@@ -22,8 +22,7 @@ import cn.edu.ubaa.api.feature.CardPayWay
 import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.PayLaunchPhase
-import cn.edu.ubaa.ui.common.components.classifyPayDiagnostic
-import cn.edu.ubaa.ui.common.components.payLaunchNotice
+import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.common.util.formatMoney
 import cn.edu.ubaa.ui.common.util.rememberPayOpener
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
@@ -46,14 +45,8 @@ fun CardScreen(
 ) {
   val cashierUrl = uiState.pendingCashierUrl
   val channel = uiState.pendingChannel
-  var payPhase by
-      remember(cashierUrl) {
-        mutableStateOf(if (cashierUrl != null) PayLaunchPhase.Launching else PayLaunchPhase.Idle)
-      }
-  // 捕获收银台抛出的支付 scheme：微信没起来时用它「再试一次」，同时把前 60 字符显示出来便于定位
-  var lastScheme by remember(cashierUrl) { mutableStateOf<String?>(null) }
-  // 收银台落到 cc-pay 登录页 = 校园支付 SSO 会话不可用，此时不可能唤起微信，必须明确告诉用户
-  var payLoginRequired by remember(cashierUrl) { mutableStateOf(false) }
+  // 支付唤起状态统一收口：阶段、捕获到的 scheme、收银台落登录页、「再试一次」
+  val pay = rememberPayLaunch(cashierUrl)
   val openPayScheme = rememberPayOpener()
   // 用户点"确认支付"后，用不可见 WebView 加载真实收银台页(cashier.cc-pay.cn)，
   // 并注入 JS 自动点击用户选定的支付方式(微信/支付宝)，由收银台页 JS 触发 scheme 唤起支付 App。
@@ -64,29 +57,26 @@ fun CardScreen(
         modifier = Modifier.size(1.dp),
         onDiagnose = { msg ->
           platformLog("CARDPAY", msg.take(200))
-          classifyPayDiagnostic(msg)?.let { payPhase = it }
+          pay.onDiagnose(msg)
         },
-        onSchemeTriggered = { scheme ->
-          lastScheme = scheme
-          payPhase = PayLaunchPhase.Launched
-        },
-        onLoginRequired = { payLoginRequired = true },
+        onSchemeTriggered = pay::onSchemeTriggered,
+        onLoginRequired = pay::onLoginRequired,
         onConsumed = {
-          payPhase = PayLaunchPhase.Idle
+          // 只清 WebView；支付状态留到用户确认结果，否则提示条消失、无法重放同一笔订单
           onClearPendingPay()
         },
     )
   }
 
-  if (payLoginRequired) {
+  if (pay.loginRequired) {
     AlertDialog(
-        onDismissRequest = { payLoginRequired = false },
+        onDismissRequest = { pay.dismissLoginRequired() },
         title = { Text("校园支付需要重新登录") },
         text = { Text("收银台跳到了校园支付登录页，App 内无法完成这次充值。\n\n" + "可先退出重进 App 触发自动登录，或改用微信小程序充值。") },
         confirmButton = {
           TextButton(
               onClick = {
-                payLoginRequired = false
+                pay.dismissLoginRequired()
                 openPayScheme("weixin://dl/business/?appid=wxf68a40a9f57c8f3f")
               }
           ) {
@@ -96,7 +86,8 @@ fun CardScreen(
         dismissButton = {
           TextButton(
               onClick = {
-                payLoginRequired = false
+                pay.dismissLoginRequired()
+                pay.reset()
                 onClearPendingPay()
               }
           ) {
@@ -194,7 +185,7 @@ fun CardScreen(
     )
 
     // 支付唤起状态：只给用户三态反馈，技术细节走日志（见 PayLaunchFeedback）
-    payLaunchNotice(payPhase, channel)?.let { notice ->
+    pay.notice(channel)?.let { notice ->
       Box(
           modifier =
               Modifier.align(Alignment.TopCenter)
@@ -208,14 +199,13 @@ fun CardScreen(
         InlineNotice(
             kind = notice.kind,
             text = notice.text,
-            actionLabel =
-                if (payPhase == PayLaunchPhase.Launched) "没反应？再试一次" else notice.actionLabel,
-            detail = if (payPhase == PayLaunchPhase.Launched) lastScheme?.take(60) else null,
+            actionLabel = notice.actionLabel,
+            detail = if (pay.phase == PayLaunchPhase.Launched) pay.lastScheme?.take(60) else null,
             onAction = {
-              if (payPhase == PayLaunchPhase.Launched) {
-                lastScheme?.let(openPayScheme)
+              if (pay.phase == PayLaunchPhase.Launched) {
+                pay.retry()
               } else {
-                payPhase = PayLaunchPhase.Idle
+                pay.reset()
                 onClearPendingPay()
               }
             },
