@@ -42,8 +42,7 @@ import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.NoticeKind
 import cn.edu.ubaa.ui.common.components.PageSection
 import cn.edu.ubaa.ui.common.components.PayLaunchPhase
-import cn.edu.ubaa.ui.common.components.classifyPayDiagnostic
-import cn.edu.ubaa.ui.common.components.payLaunchNotice
+import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
@@ -78,20 +77,17 @@ fun CampusNetScreen(
     modifier: Modifier = Modifier,
 ) {
   var showChannelPicker by remember { mutableStateOf(false) }
-  var payPhase by
-      remember(uiState.pendingCashierUrl) {
-        mutableStateOf(
-            if (uiState.pendingCashierUrl != null) PayLaunchPhase.Launching else PayLaunchPhase.Idle
-        )
-      }
+  val pay = rememberPayLaunch(uiState.pendingCashierUrl, uiState.pendingChannel)
 
   if (uiState.pendingCashierUrl != null && !uiState.payChannelPending) {
     SchemeTriggerWebView(
         cashierUrl = uiState.pendingCashierUrl,
         channel = uiState.pendingChannel,
-        onDiagnose = { msg -> classifyPayDiagnostic(msg)?.let { payPhase = it } },
+        onDiagnose = pay::onDiagnose,
+        onSchemeTriggered = pay::onSchemeTriggered,
+        onLoginRequired = pay::onLoginRequired,
         onConsumed = {
-          payPhase = PayLaunchPhase.Idle
+          pay.reset()
           onClearPendingPay()
         },
     )
@@ -176,7 +172,7 @@ fun CampusNetScreen(
     }
 
     // 底部支付进度条
-    payLaunchNotice(payPhase, uiState.pendingChannel)?.let { notice ->
+    pay.notice(uiState.pendingChannel)?.let { notice ->
       Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
         Box(Modifier.fillMaxWidth()) {
           InlineNotice(
@@ -184,8 +180,12 @@ fun CampusNetScreen(
               text = notice.text,
               actionLabel = notice.actionLabel,
               onAction = {
-                payPhase = PayLaunchPhase.Idle
-                onClearPendingPay()
+                if (pay.phase == PayLaunchPhase.Launched) {
+                  pay.retry()
+                } else {
+                  pay.reset()
+                  onClearPendingPay()
+                }
               },
           )
         }
