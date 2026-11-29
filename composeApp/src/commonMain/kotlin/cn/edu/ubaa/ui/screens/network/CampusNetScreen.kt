@@ -126,54 +126,68 @@ fun CampusNetScreen(
     )
   }
 
-  Column(
-      modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    // 顶部提示：登录结果 / 错误
-    uiState.error?.let {
-      InlineNotice(
-          kind = NoticeKind.Error,
-          text = it,
-          actionLabel = "知道了",
-          onAction = onDismissMessage,
-      )
-    }
-    uiState.notice?.let {
-      InlineNotice(
-          kind = NoticeKind.Success,
-          text = it,
-          actionLabel = "知道了",
-          onAction = onDismissMessage,
-      )
+  Box(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier =
+            Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+                // 底部留出悬浮提示条的高度，避免最后一块内容被遮住
+                .padding(bottom = if (pay.notice(uiState.pendingChannel) != null) 72.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      // 顶部提示：登录结果 / 错误
+      uiState.error?.let {
+        InlineNotice(
+            kind = NoticeKind.Error,
+            text = it,
+            actionLabel = "知道了",
+            onAction = onDismissMessage,
+        )
+      }
+      uiState.notice?.let {
+        InlineNotice(
+            kind = NoticeKind.Success,
+            text = it,
+            actionLabel = "知道了",
+            onAction = onDismissMessage,
+        )
+      }
+
+      if (!uiState.isLoggedIn) {
+        LoginSection(
+            uiState = uiState,
+            onUsernameChange = onUsernameChange,
+            onPasswordChange = onPasswordChange,
+            onCaptchaChange = onCaptchaChange,
+            onSmsCodeChange = onSmsCodeChange,
+            onLogin = onLogin,
+            onSubmitSms = onSubmitSms,
+            onRefreshCaptcha = onRefreshCaptcha,
+        )
+      } else {
+        TrafficSection(uiState = uiState, onRefresh = onRefreshTraffic)
+        RechargeSection(
+            uiState = uiState,
+            onAmountChange = onAmountChange,
+            onPayCaptchaChange = onPayCaptchaChange,
+            onRefreshPayCaptcha = onRefreshPayCaptcha,
+            onSubmitPay = onSubmitPay,
+            onLogout = onLogout,
+        )
+      }
+
+      Spacer(Modifier.height(8.dp))
     }
 
-    if (!uiState.isLoggedIn) {
-      LoginSection(
-          uiState = uiState,
-          onUsernameChange = onUsernameChange,
-          onPasswordChange = onPasswordChange,
-          onCaptchaChange = onCaptchaChange,
-          onSmsCodeChange = onSmsCodeChange,
-          onLogin = onLogin,
-          onSubmitSms = onSubmitSms,
-          onRefreshCaptcha = onRefreshCaptcha,
-      )
-    } else {
-      TrafficSection(uiState = uiState, onRefresh = onRefreshTraffic)
-      RechargeSection(
-          uiState = uiState,
-          onAmountChange = onAmountChange,
-          onPayCaptchaChange = onPayCaptchaChange,
-          onRefreshPayCaptcha = onRefreshPayCaptcha,
-          onSubmitPay = onSubmitPay,
-          onLogout = onLogout,
-      )
-    }
-
-    // 底部支付进度条
+    // 支付进度条：悬浮在屏幕底部，不随页面滚动。之前放在滚动内容末尾，
+    // 登录后的页面比屏幕高，用户根本看不到「再试一次」，等于没有反馈。
     pay.notice(uiState.pendingChannel)?.let { notice ->
-      Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+      Surface(
+          color = MaterialTheme.colorScheme.surface,
+          tonalElevation = 3.dp,
+          modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+      ) {
         Box(Modifier.fillMaxWidth()) {
           InlineNotice(
               kind = notice.kind,
@@ -191,7 +205,6 @@ fun CampusNetScreen(
         }
       }
     }
-    Spacer(Modifier.height(8.dp))
   }
 }
 

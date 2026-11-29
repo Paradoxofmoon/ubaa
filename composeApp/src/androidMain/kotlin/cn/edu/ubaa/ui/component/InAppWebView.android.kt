@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.edu.ubaa.api.network.platformLog
 
-/** 支付 scheme → 目标 App 包名。指定包名可绕开部分 ROM 对隐式 scheme 的解析限制。 */
+/** 支付 scheme → 目标 App 包名。 */
 private fun payPackageOf(target: String): String? =
     when {
       target.startsWith("weixin://") -> "com.tencent.mm"
@@ -35,13 +35,16 @@ private fun Context.findActivity(): Activity? {
   return null
 }
 
-/** 单次尝试：withPackage=true 时同时限定目标包名（更可靠），失败再退回不限定。 */
+/**
+ * 单次尝试唤起。
+ *
+ * 只加 `NEW_TASK`，**不加 `CLEAR_TOP`**：微信的 WAP 支付入口是透明 Activity （`WxaLiteAppTransparentLiteUI`），带
+ * CLEAR_TOP 时可能被立即清理掉，表现为「startActivity 不报错但微信没起来」。 `withPackage=true` 时额外限定目标包名，作为解析兜底。
+ */
 private fun tryLaunchScheme(context: Context, target: String, withPackage: Boolean): Boolean =
     runCatching {
-          val intent =
-              Intent(Intent.ACTION_VIEW, Uri.parse(target))
-                  .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                  .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+          val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target))
+          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           if (withPackage) {
             val pkg = payPackageOf(target) ?: return@runCatching false
             intent.setPackage(pkg)
@@ -61,29 +64,41 @@ private fun tryLaunchScheme(context: Context, target: String, withPackage: Boole
 /**
  * 把 weixin:// / alipays:// 等自定义 scheme 交给系统唤起。
  *
- * 之前这里用 `runCatching {}` 静默吞掉异常，导致「点支付没反应」时完全没有线索；现在：
- * 1. 先限定目标包名启动（部分 ROM 对隐式 scheme 会解析失败），失败再退回不限定；
- * 2. 启动后 1.2s 若 Activity 仍持有窗口焦点，说明支付 App 没起来（静默失败）， 用不限定包名的方式兜底重试一次——即使用户感知不到中间过程，也能救回大部分情况。
+ * 实现依据（真机实测）：`adb shell am start -a VIEW -d "weixin://wap/pay?..."` 能正常拉起微信， 说明 scheme 本身可用；而 App
+ * 内带 `setPackage` + `CLEAR_TOP` 的启动会「不报错也不起来」。 因此这里按「最接近 am start 的朴素 Intent」优先：
+ * 1. 先发不带包名的 ACTION_VIEW + NEW_TASK（与 am start 等价，成功率最高）；
+ * 2. 1.2s 后若 Activity 仍持有窗口焦点（微信没被拉起），再带包名重试一次；
+ * 3. 再 1.2s 仍无反应则打日志，交回上层提示「没反应？再试一次」。
  */
 private fun launchScheme(context: Context, target: String): Boolean {
   val activity = context.findActivity()
-  val launched = tryLaunchScheme(context, target, withPackage = true)
-  val fallback = if (launched) true else tryLaunchScheme(context, target, withPackage = false)
-  if (!fallback) {
-    platformLog("PAY", "scheme 无任何可处理的应用: target=${target.take(120)}")
-    return false
+  val launched = tryLaunchScheme(context, target, withPackage = false)
+  if (!launched) {
+    val fallback = tryLaunchScheme(context, target, withPackage = true)
+    if (!fallback) {
+      platformLog("PAY", "scheme 无任何可处理的应用: target=${target.take(120)}")
+      return false
+    }
   }
   if (activity != null) {
-    Handler(Looper.getMainLooper())
-        .postDelayed(
-            {
-              if (activity.hasWindowFocus()) {
-                platformLog("PAY", "1.2s 后仍在前台，兜底重试: ${target.take(120)}")
-                tryLaunchScheme(context, target, withPackage = false)
-              }
-            },
-            1200,
-        )
+    val handler = Handler(Looper.getMainLooper())
+    handler.postDelayed(
+        {
+          if (activity.hasWindowFocus()) {
+            platformLog("PAY", "1.2s 后仍在前台，改带包名重试: ${target.take(120)}")
+            tryLaunchScheme(context, target, withPackage = true)
+            handler.postDelayed(
+                {
+                  if (activity.hasWindowFocus()) {
+                    platformLog("PAY", "2.4s 后仍在前台，唤起判定失败: ${target.take(120)}")
+                  }
+                },
+                1200,
+            )
+          }
+        },
+        1200,
+    )
   }
   return true
 }
