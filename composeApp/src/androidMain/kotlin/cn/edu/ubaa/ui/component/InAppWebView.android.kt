@@ -1,7 +1,12 @@
 package cn.edu.ubaa.ui.component
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -12,24 +17,76 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.edu.ubaa.api.network.platformLog
 
+/** 支付 scheme → 目标 App 包名。指定包名可绕开部分 ROM 对隐式 scheme 的解析限制。 */
+private fun payPackageOf(target: String): String? =
+    when {
+      target.startsWith("weixin://") -> "com.tencent.mm"
+      target.startsWith("alipays://") || target.startsWith("alipay://") ->
+          "com.eg.android.AlipayGphone"
+      else -> null
+    }
+
+private fun Context.findActivity(): Activity? {
+  var ctx: Context? = this
+  while (ctx is ContextWrapper) {
+    if (ctx is Activity) return ctx
+    ctx = ctx.baseContext
+  }
+  return null
+}
+
+/** 单次尝试：withPackage=true 时同时限定目标包名（更可靠），失败再退回不限定。 */
+private fun tryLaunchScheme(context: Context, target: String, withPackage: Boolean): Boolean =
+    runCatching {
+          val intent =
+              Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                  .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+          if (withPackage) {
+            val pkg = payPackageOf(target) ?: return@runCatching false
+            intent.setPackage(pkg)
+          }
+          context.startActivity(intent)
+          true
+        }
+        .getOrElse { error ->
+          platformLog(
+              "PAY",
+              "startActivity 失败(withPackage=$withPackage): " +
+                  "${error::class.simpleName} ${error.message} target=${target.take(120)}",
+          )
+          false
+        }
+
 /**
  * 把 weixin:// / alipays:// 等自定义 scheme 交给系统唤起。
  *
- * 之前这里用 `runCatching {}` 静默吞掉异常，导致「点支付没反应」时完全没有线索；现在失败会打日志。
+ * 之前这里用 `runCatching {}` 静默吞掉异常，导致「点支付没反应」时完全没有线索；现在：
+ * 1. 先限定目标包名启动（部分 ROM 对隐式 scheme 会解析失败），失败再退回不限定；
+ * 2. 启动后 1.2s 若 Activity 仍持有窗口焦点，说明支付 App 没起来（静默失败）， 用不限定包名的方式兜底重试一次——即使用户感知不到中间过程，也能救回大部分情况。
  */
-private fun launchScheme(context: android.content.Context, target: String): Boolean =
-    runCatching {
-          val intent =
-              Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          context.startActivity(intent)
-        }
-        .onFailure {
-          platformLog(
-              "PAY",
-              "startActivity 失败: ${it::class.simpleName} ${it.message} target=${target.take(120)}",
-          )
-        }
-        .isSuccess
+private fun launchScheme(context: Context, target: String): Boolean {
+  val activity = context.findActivity()
+  val launched = tryLaunchScheme(context, target, withPackage = true)
+  val fallback = if (launched) true else tryLaunchScheme(context, target, withPackage = false)
+  if (!fallback) {
+    platformLog("PAY", "scheme 无任何可处理的应用: target=${target.take(120)}")
+    return false
+  }
+  if (activity != null) {
+    Handler(Looper.getMainLooper())
+        .postDelayed(
+            {
+              if (activity.hasWindowFocus()) {
+                platformLog("PAY", "1.2s 后仍在前台，兜底重试: ${target.take(120)}")
+                tryLaunchScheme(context, target, withPackage = false)
+              }
+            },
+            1200,
+        )
+  }
+  return true
+}
 
 @Composable
 actual fun InAppWebView(

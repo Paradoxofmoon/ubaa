@@ -74,10 +74,8 @@ fun ElectricityScreen(
           if (payLog.length < 4000) payLog.append(msg).append('\n')
           DebugFileSink.write("elec_pay_status.txt", payLog.toString())
           classifyPayDiagnostic(msg)?.let { payPhase = it }
-          if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
-            payLoginRequired = true
-          }
         },
+        onLoginRequired = { payLoginRequired = true },
         onConsumed = {
           payPhase = PayLaunchPhase.Idle
           onClearPendingPay()

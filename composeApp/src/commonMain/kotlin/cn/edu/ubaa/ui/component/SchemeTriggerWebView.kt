@@ -6,17 +6,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.local.buildCcpayCookieHeader
+import cn.edu.ubaa.api.network.platformLog
 
 /**
  * 可复用的「隐藏 WebView + 注入 JS 自动点支付方式」组件。
  *
  * 用不可见(1dp)的 WebView 加载真实 cc-pay 收银台页，注入 JS 自动点击用户选定的 支付方式(微信/支付宝)，由收银台页自身 JS 触发 scheme 唤起支付 App。
- * 校园卡充值、电费缴费共用。
+ * 校园卡充值、电费缴费、场馆、校车、校园网充值共用。
+ *
+ * 所有诊断都会写入 `PAY` 日志，调用方无需各自再接一遍日志。
  *
  * @param cashierUrl cc-pay 收银台地址(不含登录回跳)。
  * @param channel 支付渠道 wx / ali。
  * @param onDiagnose 诊断回调(JS 通过 console.error 'PAYDEBUG' 上报进度)。
  * @param onSchemeTriggered 捕获到支付 scheme 时回调（原始 URL），供上层做「没反应？再试一次」。
+ * @param onLoginRequired 收银台落到校园支付登录页时回调（此时不可能唤起支付 App）。
  * @param onConsumed 自动点击流程结束后清理回调。
  */
 @Composable
@@ -26,6 +30,7 @@ fun SchemeTriggerWebView(
     modifier: Modifier = Modifier.size(1.dp),
     onDiagnose: (String) -> Unit = {},
     onSchemeTriggered: (String) -> Unit = {},
+    onLoginRequired: () -> Unit = {},
     onConsumed: () -> Unit = {},
     consumeDelayMs: Long = 4500,
 ) {
@@ -36,6 +41,7 @@ fun SchemeTriggerWebView(
       cookies = buildCcpayCookieHeader().split("; ").filter { it.trim().isNotEmpty() },
       injectJsOnLoad = js,
       onSchemeUrl = { target ->
+        platformLog("PAY", "唤起scheme: ${target.take(200)}")
         onDiagnose("唤起支付scheme: ${target.take(160)}")
         onSchemeTriggered(target)
         false
@@ -43,7 +49,12 @@ fun SchemeTriggerWebView(
       onPageError = { msg ->
         // 只上报关键诊断：PAYDEBUG 自动点击结果、页面开始加载(含实际 URL)、主框架加载失败
         if (msg.contains("PAYDEBUG") || msg.contains("页面开始加载") || msg.contains("页面加载失败")) {
+          platformLog("PAY", msg.take(200))
           onDiagnose(msg.take(160))
+        }
+        // 收银台落到 cc-pay 登录页 = 校园支付 SSO 会话不可用，必然唤不起支付 App
+        if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
+          onLoginRequired()
         }
       },
   )

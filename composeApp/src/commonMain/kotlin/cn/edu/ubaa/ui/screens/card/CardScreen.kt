@@ -64,15 +64,13 @@ fun CardScreen(
         modifier = Modifier.size(1.dp),
         onDiagnose = { msg ->
           platformLog("CARDPAY", msg.take(200))
-          if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
-            payLoginRequired = true
-          }
           classifyPayDiagnostic(msg)?.let { payPhase = it }
         },
         onSchemeTriggered = { scheme ->
           lastScheme = scheme
           payPhase = PayLaunchPhase.Launched
         },
+        onLoginRequired = { payLoginRequired = true },
         onConsumed = {
           payPhase = PayLaunchPhase.Idle
           onClearPendingPay()
