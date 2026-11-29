@@ -2,15 +2,19 @@ package cn.edu.ubaa.ui.screens.nfc
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +27,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.edu.ubaa.api.storage.CampusCardCheckInStore
+import cn.edu.ubaa.api.storage.CardCheckInRecord
 import cn.edu.ubaa.nfc.CampusCardSnapshot
 import cn.edu.ubaa.nfc.NfcStatus
 import cn.edu.ubaa.nfc.rememberCampusCardReader
@@ -30,18 +36,33 @@ import cn.edu.ubaa.ui.common.components.InfoRow
 import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.NoticeKind
 import cn.edu.ubaa.ui.common.components.PageSection
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 
 /**
- * 校园卡 NFC 读取器。
+ * 校园卡 NFC 读取器 + 刷卡签到。
  *
- * 只读不写：读取卡序列号、技术类型、MIFARE 扇区可见性、ISO-DEP 的 ATS 与公开应用列表。 不模拟卡、不做密钥恢复——支付/身份那部分受保护数据在卡的安全区里，读卡器层面拿不到。
+ * 读卡只读不写：卡序列号、技术类型、MIFARE 扇区可见性、ISO-DEP 的公开应用。 签到是本地记录（卡号 + 时间 + 打卡点），不与学校系统交互——用途是「自己记到岗」，
+ * 不涉及任何支付，也不伪造凭证。
  */
+@OptIn(ExperimentalTime::class)
 @Composable
 fun CampusCardReaderScreen(modifier: Modifier = Modifier) {
   var status by remember { mutableStateOf<NfcStatus>(NfcStatus.Waiting) }
   val reader = rememberCampusCardReader { status = it }
   val clipboard = LocalClipboardManager.current
   var copied by remember { mutableStateOf(false) }
+
+  var checkIns by remember { mutableStateOf(CampusCardCheckInStore.all()) }
+  var checkInLabel by remember { mutableStateOf("") }
+  var lastCheckInMessage by remember { mutableStateOf<String?>(null) }
+
+  val today = remember(checkIns) { todayPrefix() }
+  val todayCount =
+      remember(checkIns, today) { checkIns.count { formatDate(it.atEpochMs).startsWith(today) } }
 
   LazyColumn(
       modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -73,14 +94,17 @@ fun CampusCardReaderScreen(modifier: Modifier = Modifier) {
                   onAction = { status = NfcStatus.Waiting },
               )
           is NfcStatus.Success -> {
-            InlineNotice(kind = NoticeKind.Success, text = "读取成功，卡片信息见下方。")
-            OutlinedButton(
-                onClick = {
-                  clipboard.setText(AnnotatedString(s.snapshot.uid))
-                  copied = true
-                }
-            ) {
-              Text(if (copied) "卡号已复制" else "复制卡号")
+            InlineNotice(kind = NoticeKind.Success, text = "读取成功：${s.snapshot.uid}")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                  onClick = {
+                    clipboard.setText(AnnotatedString(s.snapshot.uid))
+                    copied = true
+                  }
+              ) {
+                Text(if (copied) "卡号已复制" else "复制卡号")
+              }
+              OutlinedButton(onClick = { status = NfcStatus.Waiting }) { Text("重读") }
             }
           }
         }
@@ -94,14 +118,93 @@ fun CampusCardReaderScreen(modifier: Modifier = Modifier) {
       }
     }
 
-    (status as? NfcStatus.Success)?.let { success ->
-      item { CardIdentitySection(success.snapshot) }
-      item { MifareSection(success.snapshot) }
-      item { CpuSection(success.snapshot) }
-      item { InterpretSection(success.snapshot) }
+    val snapshot = (status as? NfcStatus.Success)?.snapshot
+
+    // 签到区：读出卡号后即可打卡
+    item {
+      PageSection(
+          title = "刷卡签到",
+          subtitle = "读出卡号后点「签到」，记录本次时间与打卡点（仅存本机）",
+      ) {
+        if (snapshot == null) {
+          Text(
+              text = "先贴卡读取，读成功后这里会出现签到按钮。",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        } else {
+          InfoRow(label = "卡号", value = snapshot.uid)
+          OutlinedTextField(
+              value = checkInLabel,
+              onValueChange = { checkInLabel = it },
+              label = { Text("打卡点（可选），如 实验室 / 图书馆") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+          )
+          Button(
+              onClick = {
+                val record =
+                    CardCheckInRecord(
+                        uid = snapshot.uid,
+                        atEpochMs = Clock.System.now().toEpochMilliseconds(),
+                        label = checkInLabel.trim().ifBlank { null },
+                    )
+                checkIns = CampusCardCheckInStore.add(record)
+                lastCheckInMessage = "签到成功：${formatDateTime(record.atEpochMs)}"
+              },
+              modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("签到")
+          }
+        }
+        lastCheckInMessage?.let { msg -> InlineNotice(kind = NoticeKind.Success, text = msg) }
+        InfoRow(label = "今日签到", value = "${todayCount} 次")
+        checkIns.firstOrNull()?.let {
+          InfoRow(label = "最近一次", value = formatDateTime(it.atEpochMs))
+        }
+      }
+    }
+
+    if (snapshot != null) {
+      item { CardIdentitySection(snapshot) }
+      item { MifareSection(snapshot) }
+      item { CpuSection(snapshot) }
+      item { InterpretSection(snapshot) }
+    }
+
+    if (checkIns.isNotEmpty()) {
+      item {
+        CheckInHistorySection(checkIns) {
+          checkIns = emptyList()
+          CampusCardCheckInStore.clear()
+        }
+      }
     }
 
     item { Spacer(Modifier.height(16.dp)) }
+  }
+}
+
+@Composable
+private fun CheckInHistorySection(records: List<CardCheckInRecord>, onClear: () -> Unit) {
+  PageSection(title = "签到记录", subtitle = "保留最近 ${records.size} 条") {
+    records.take(10).forEach { record ->
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column {
+          Text(
+              text = formatDateTime(record.atEpochMs),
+              style = MaterialTheme.typography.bodyMedium,
+          )
+          val sub = listOfNotNull(record.label, record.uid).joinToString(" · ")
+          Text(
+              text = sub,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    }
+    TextButton(onClick = onClear) { Text("清空记录") }
   }
 }
 
@@ -194,7 +297,7 @@ private fun InterpretSection(snapshot: CampusCardSnapshot) {
       )
       Spacer(Modifier.height(4.dp))
       Text(
-          text = "所以手机钱包「模拟门禁卡」只能复制到 M1 这一半——开门可以，吃饭不行，而且和实体卡互不影响。",
+          text = "所以手机钱包「模拟门禁卡」只能复制到 M1 这一半——签到/开门可以，吃饭不行，而且和实体卡互不影响。",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -206,9 +309,26 @@ private fun InterpretSection(snapshot: CampusCardSnapshot) {
     }
     Spacer(Modifier.height(8.dp))
     Text(
-        text = "本页只读：不写卡、不模拟卡、不做密钥恢复。受保护数据在卡的安全区里，读卡器层面拿不到。",
+        text = "本页只读：不写卡、不模拟卡、不做密钥恢复。签到记录只存在本机，不上传任何服务器。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }
+}
+
+private fun formatDate(epochMs: Long): String = formatDateTime(epochMs).substringBefore(' ')
+
+private fun formatDateTime(epochMs: Long): String {
+  val local: LocalDateTime =
+      kotlin.time.Instant.fromEpochMilliseconds(epochMs)
+          .toLocalDateTime(TimeZone.currentSystemDefault())
+  fun pad(v: Int) = v.toString().padStart(2, '0')
+  return "${local.year}-${pad(local.monthNumber)}-${pad(local.dayOfMonth)} " +
+      "${pad(local.hour)}:${pad(local.minute)}"
+}
+
+private fun todayPrefix(): String {
+  val local = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+  fun pad(v: Int) = v.toString().padStart(2, '0')
+  return "${local.year}-${pad(local.monthNumber)}-${pad(local.dayOfMonth)}"
 }
