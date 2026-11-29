@@ -41,6 +41,7 @@ enum class AppScreen {
   ELECTRICITY,
   YGDK_HOME,
   YGDK_FORM,
+  CAMPUS_CARD_READER,
 }
 
 /**
@@ -119,4 +120,5 @@ fun appScreenTitle(screen: AppScreen, gradeTermName: String? = null): String =
       AppScreen.ELECTRICITY -> "电费充值"
       AppScreen.YGDK_HOME -> "阳光打卡"
       AppScreen.YGDK_FORM -> "新增打卡"
+      AppScreen.CAMPUS_CARD_READER -> "校园卡读取器"
     }

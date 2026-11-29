@@ -68,6 +68,7 @@ import cn.edu.ubaa.ui.screens.menu.*
 import cn.edu.ubaa.ui.screens.network.CampusNetScreen
 import cn.edu.ubaa.ui.screens.network.CampusNetUiState
 import cn.edu.ubaa.ui.screens.network.CampusNetViewModel
+import cn.edu.ubaa.ui.screens.nfc.CampusCardReaderScreen
 import cn.edu.ubaa.ui.screens.schedule.CourseDetailScreen
 import cn.edu.ubaa.ui.screens.schedule.ScheduleScreen
 import cn.edu.ubaa.ui.screens.schedule.ScheduleViewModel
@@ -788,8 +789,10 @@ fun MainAppScreen(
                   onBusClick = { navigateTo(AppScreen.BUS_HOME) },
                   onEvaluationClick = { navigateTo(AppScreen.EVALUATION) },
                   onYgdkClick = { navigateTo(AppScreen.YGDK_HOME) },
+                  onCardReaderClick = { navigateTo(AppScreen.CAMPUS_CARD_READER) },
                   gridState = advancedGridState,
               )
+          AppScreen.CAMPUS_CARD_READER -> CampusCardReaderScreen()
           AppScreen.MY -> MyScreen(userInfo = userInfo)
           AppScreen.SETTINGS ->
               SettingsScreen(
