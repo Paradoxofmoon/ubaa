@@ -119,9 +119,23 @@ internal class LocalCardApiBackend : CardApiBackend {
       val (transactionId, cashierUrl) = createTransaction(amount, itemId, stuNo, realName)
       platformLog("CR", "交易创建完成: $transactionId  cashierUrl=$cashierUrl")
 
+      // 服务端有时返回 `pass.cc-pay.cn/login?backUrl=<cashier>`（会话未就绪时的形态），
+      // 必须先解析成真正的 cashier 地址，否则隐藏 WebView 会一直停在登录页、scheme 永不触发。
+      // 电费/校车/校园网都做了这一步，校园卡之前漏了。
+      val resolvedCashierUrl = extractCashierUrl(cashierUrl) ?: cashierUrl
+      val cookieNames =
+          buildCcpayCookieHeader()
+              .split("; ")
+              .filter { it.isNotBlank() }
+              .map { it.substringBefore('=') }
+      platformLog(
+          "CR",
+          "收银台解析: raw=${cashierUrl.take(120)} -> ${resolvedCashierUrl.take(120)}；" +
+              "cc-pay cookie 数=${cookieNames.size} names=$cookieNames",
+      )
       // 返回收银台地址，用隐藏 WebView 加载真实收银台页并注入 JS 自动点支付方式唤起支付 App。
       // 不在 API 层调 initiatePay（避免把支付方式锁定在订单上）。
-      Result.success(CardRechargeResult(cashierUrl = cashierUrl.ifBlank { null }))
+      Result.success(CardRechargeResult(cashierUrl = resolvedCashierUrl.ifBlank { null }))
     } catch (e: ApiCallException) {
       platformLog("CR", "充值失败(ApiCall): ${e.message} :: ${e.status}")
       Result.failure(
