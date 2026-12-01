@@ -29,6 +29,9 @@ data class PayNotice(
 fun classifyPayDiagnostic(message: String): PayLaunchPhase? =
     when {
       message.contains("唤起支付scheme") -> PayLaunchPhase.Launched
+      // 第一次拉起失败、正在自动重拉收银台：回到「拉起中」，让用户知道系统在自己重试
+      message.contains("自动重新加载收银台") -> PayLaunchPhase.Launching
+      message.contains("自动重试已达上限") -> PayLaunchPhase.Failed
       message.contains("未能自动定位支付方式") || message.contains("页面加载失败") -> PayLaunchPhase.Failed
       else -> null
     }

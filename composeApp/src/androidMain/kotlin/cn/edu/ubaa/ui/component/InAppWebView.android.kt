@@ -12,7 +12,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.edu.ubaa.api.network.platformLog
@@ -70,7 +69,12 @@ private fun tryLaunchScheme(context: Context, target: String, withPackage: Boole
  * 2. 1.2s 后若 Activity 仍持有窗口焦点（微信没被拉起），再带包名重试一次；
  * 3. 再 1.2s 仍无反应则打日志，交回上层提示「没反应？再试一次」。
  */
-private fun launchScheme(context: Context, target: String): Boolean {
+private fun launchScheme(
+    context: Context,
+    target: String,
+    onStalled: (() -> Unit)?,
+    onLaunched: (() -> Unit)?,
+): Boolean {
   val activity = context.findActivity()
   val launched = tryLaunchScheme(context, target, withPackage = false)
   if (!launched) {
@@ -90,11 +94,17 @@ private fun launchScheme(context: Context, target: String): Boolean {
             handler.postDelayed(
                 {
                   if (activity.hasWindowFocus()) {
-                    platformLog("PAY", "2.4s 后仍在前台，唤起判定失败: ${target.take(120)}")
+                    platformLog("PAY", "2.4s 后仍在前台，判定支付 App 未起来: ${target.take(120)}")
+                    // 通知上层：可以重新加载收银台再试一次（同一笔订单，不会开新单）
+                    onStalled?.invoke()
+                  } else {
+                    onLaunched?.invoke()
                   }
                 },
                 1200,
             )
+          } else {
+            onLaunched?.invoke()
           }
         },
         1200,
@@ -112,23 +122,24 @@ actual fun InAppWebView(
     domainCookies: List<Pair<String, String>>,
     onSchemeUrl: ((String) -> Boolean)?,
     onPageError: ((String) -> Unit)?,
+    onSchemeLaunchStalled: (() -> Unit)?,
+    onSchemeLaunched: (() -> Unit)?,
     htmlContent: String?,
     userAgentOverride: String?,
     enableMobileViewport: Boolean,
 ) {
-  // window.open 出来的子 WebView 必须被持有，否则会被 GC，支付中间页直接白屏。
-  val popups = remember { mutableListOf<WebView>() }
-
   AndroidView(
       factory = { context ->
         WebView(context).apply {
           settings.javaScriptEnabled = true
           settings.domStorageEnabled = true
           settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-          // 支付收银台常用 window.open / target=_blank 打开支付中间页；不开多窗口支持时
-          // 这类跳转会被 WebView 静默丢弃（表现为「页面显示了，但一直跳不到微信」）。
-          settings.setSupportMultipleWindows(true)
-          settings.javaScriptCanOpenWindowsAutomatically = true
+          // 必须保持多窗口关闭：setSupportMultipleWindows(true) 而没有 onCreateWindow 时，
+          // window.open 会拿到一个没人承载的窗口句柄——页面以为弹窗成功，实际永远不会加载，
+          // 支付中间页因此空白、scheme 永不触发（校园卡收银台就是这样挂的）。
+          // 关闭后 window.open 被忽略，页面走主框架跳转，shouldOverrideUrlLoading 才能截到 scheme。
+          settings.setSupportMultipleWindows(false)
+          settings.javaScriptCanOpenWindowsAutomatically = false
           // 关键：允许第三方 Cookie(跨域请求带 cookie)，否则收银台 socket(rmc.cc-pay.cn)
           // 等跨域请求无会话，被拒为 CORS/network error，导致 Angular 初始化/渲染不完整。
           runCatching {
@@ -241,7 +252,7 @@ actual fun InAppWebView(
                     val handled = onSchemeUrl?.invoke(target) ?: false
                     if (!handled) {
                       platformLog("PAY", "shouldOverrideUrlLoading scheme: ${target.take(160)}")
-                      launchScheme(context, target)
+                      launchScheme(context, target, onSchemeLaunchStalled, onSchemeLaunched)
                     }
                     return true
                   }

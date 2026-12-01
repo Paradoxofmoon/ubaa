@@ -15,6 +15,8 @@ actual fun InAppWebView(
     domainCookies: List<Pair<String, String>>,
     onSchemeUrl: ((String) -> Boolean)?,
     onPageError: ((String) -> Unit)?,
+    onSchemeLaunchStalled: (() -> Unit)?,
+    onSchemeLaunched: (() -> Unit)?,
     htmlContent: String?,
     userAgentOverride: String?,
     enableMobileViewport: Boolean,

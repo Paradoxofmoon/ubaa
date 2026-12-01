@@ -3,6 +3,11 @@ package cn.edu.ubaa.ui.component
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.local.buildCcpayCookieHeader
@@ -22,6 +27,7 @@ import cn.edu.ubaa.api.network.platformLog
  * @param onSchemeTriggered 捕获到支付 scheme 时回调（原始 URL），供上层做「没反应？再试一次」。
  * @param onLoginRequired 收银台落到校园支付登录页时回调（此时不可能唤起支付 App）。
  * @param onConsumed 自动点击流程结束后清理回调。
+ * @param maxAutoReloads 支付 App 没起来时，自动重新加载收银台并再点一次的最大次数。
  */
 @Composable
 fun SchemeTriggerWebView(
@@ -33,36 +39,61 @@ fun SchemeTriggerWebView(
     onLoginRequired: () -> Unit = {},
     onConsumed: () -> Unit = {},
     consumeDelayMs: Long = 4500,
+    maxAutoReloads: Int = 2,
 ) {
   val js = buildAutoClickScript(channel)
-  InAppWebView(
-      url = cashierUrl,
-      modifier = modifier,
-      cookies = buildCcpayCookieHeader().split("; ").filter { it.trim().isNotEmpty() },
-      injectJsOnLoad = js,
-      onSchemeUrl = { target ->
-        platformLog("PAY", "唤起scheme: ${target.take(200)}")
-        onDiagnose("唤起支付scheme: ${target.take(160)}")
-        onSchemeTriggered(target)
-        false
-      },
-      onPageError = { msg ->
-        // 只上报关键诊断：PAYDEBUG 自动点击结果、页面开始加载(含实际 URL)、主框架加载失败
-        if (msg.contains("PAYDEBUG") || msg.contains("页面开始加载") || msg.contains("页面加载失败")) {
-          platformLog("PAY", msg.take(200))
-          onDiagnose(msg.take(160))
-        }
-        // 收银台落到 cc-pay 登录页 = 校园支付 SSO 会话不可用，必然唤不起支付 App
-        if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
-          onLoginRequired()
-        }
-      },
-  )
+  // 每次自动重拉都通过 key 重建 WebView → 重新加载同一个收银台 URL（同一笔订单，不会开新单）
+  var reloadCount by remember(cashierUrl) { mutableStateOf(0) }
+  var launched by remember(cashierUrl) { mutableStateOf(false) }
+
+  // 支付 App 已确认拉起（宿主失焦）：立刻结束等待，避免收银台被重复点击
+  LaunchedEffect(launched) { if (launched) onConsumed() }
+  // 兜底超时：覆盖「最多 maxAutoReloads 次重拉」的耗时
   LaunchedEffect(cashierUrl) {
-    kotlinx.coroutines.delay(consumeDelayMs)
-    onConsumed()
+    kotlinx.coroutines.delay(consumeDelayMs + maxAutoReloads * AUTO_RELOAD_WINDOW_MS)
+    if (!launched) onConsumed()
+  }
+
+  key(reloadCount) {
+    InAppWebView(
+        url = cashierUrl,
+        modifier = modifier,
+        cookies = buildCcpayCookieHeader().split("; ").filter { it.trim().isNotEmpty() },
+        injectJsOnLoad = js,
+        onSchemeUrl = { target ->
+          platformLog("PAY", "唤起scheme: ${target.take(200)}")
+          onDiagnose("唤起支付scheme: ${target.take(160)}")
+          onSchemeTriggered(target)
+          false
+        },
+        onSchemeLaunchStalled = {
+          if (reloadCount < maxAutoReloads) {
+            reloadCount++
+            platformLog("PAY", "支付未打开，自动重拉收银台第 $reloadCount 次")
+            onDiagnose("自动重新加载收银台（第 $reloadCount 次）")
+          } else {
+            platformLog("PAY", "自动重拉已达上限 $maxAutoReloads 次")
+            onDiagnose("自动重试已达上限，请手动点「再试一次」")
+          }
+        },
+        onSchemeLaunched = { launched = true },
+        onPageError = { msg ->
+          // 只上报关键诊断：PAYDEBUG 自动点击结果、页面开始加载(含实际 URL)、主框架加载失败
+          if (msg.contains("PAYDEBUG") || msg.contains("页面开始加载") || msg.contains("页面加载失败")) {
+            platformLog("PAY", msg.take(200))
+            onDiagnose(msg.take(160))
+          }
+          // 收银台落到 cc-pay 登录页 = 校园支付 SSO 会话不可用，必然唤不起支付 App
+          if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
+            onLoginRequired()
+          }
+        },
+    )
   }
 }
+
+/** 单次「重拉收银台 + 自动点击 + 等 scheme」的时间窗口。 */
+internal const val AUTO_RELOAD_WINDOW_MS = 4000L
 
 /** 构造注入 JS：轮询等待 Angular 挂载后自动点击目标支付方式。channel: wx / ali。幂等（可提前/重复注入）。 */
 fun buildAutoClickScript(channel: String): String {
