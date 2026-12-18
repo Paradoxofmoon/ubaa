@@ -4,6 +4,8 @@ import cn.edu.ubaa.api.auth.ApiCallException
 import cn.edu.ubaa.api.auth.toUserFacingApiException
 import cn.edu.ubaa.api.auth.userFacingMessageForCode
 import cn.edu.ubaa.api.feature.CgyyApiBackend
+import cn.edu.ubaa.api.network.platformLog
+import cn.edu.ubaa.api.network.redactUrlsInLogText
 import cn.edu.ubaa.model.dto.CgyyBuddyDto
 import cn.edu.ubaa.model.dto.CgyyBuddyListResponse
 import cn.edu.ubaa.model.dto.CgyyClickWordCaptchaDto
@@ -290,9 +292,11 @@ internal class LocalCgyyApiBackend(
                 tradeNo = data?.get("tradeNo")?.jsonPrimitive?.contentOrNull,
             )
         if (!response.success) {
-          // 诊断：code==200 但业务失败（如"该时段已被预约"藏在 repMsg）时打印原始响应
-          println(
-              "UBAA_GRAB submit business-fail repCode=$repCode innerMsg=$innerMsg envelopeMsg=${envelope.message} raw=${envelope.raw}"
+          // 诊断：code==200 但业务失败（如"该时段已被预约"藏在 repMsg）时打印原始响应。
+          // 走 platformLog：debug 可见，release（platformLogEnabled=false）不再输出。
+          platformLog(
+              "GRAB",
+              "UBAA_GRAB submit business-fail repCode=$repCode innerMsg=$innerMsg envelopeMsg=${envelope.message} raw=${envelope.raw}",
           )
         }
         response
@@ -358,11 +362,13 @@ internal class LocalCgyyApiBackend(
       Result.success(block(username, currentClient(username)))
     } catch (error: Exception) {
       if (defaultMessage.contains("预约提交") || defaultMessage.contains("预约码")) {
-        // 诊断：下单/预约码失败异常类型（网络/IO/非JSON 等），说明为何兜底文案
-        println(
+        // 诊断：下单/预约码失败异常类型（网络/IO/非JSON 等），说明为何兜底文案。
+        // 异常 message 可能内嵌带 query 的 URL，先脱敏；并走 platformLog 以便 release 关闭输出。
+        platformLog(
+            "GRAB",
             "UBAA_GRAB ${if (defaultMessage.contains("预约码")) "entrycode" else "submit"} " +
                 "exception ${error::class.simpleName}: " +
-                error.message?.take(200)
+                redactUrlsInLogText(error.message.orEmpty()).take(200),
         )
       }
       Result.failure(mapFailure(error, defaultMessage))

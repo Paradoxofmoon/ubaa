@@ -1,6 +1,7 @@
 package cn.edu.ubaa.api.core
 
 import cn.edu.ubaa.BuildKonfig
+import cn.edu.ubaa.api.network.RedactingHttpLogger
 import cn.edu.ubaa.api.network.platformLogEnabled
 import cn.edu.ubaa.api.storage.AuthTokensStore
 import cn.edu.ubaa.api.storage.StoredAuthTokens
@@ -49,8 +50,12 @@ class ApiClient(private val engine: HttpClientEngine? = null) {
         )
       }
 
-      // 配置请求/响应日志：release（platformLogEnabled=false）下关闭，避免 URL 查询参数进入日志。
-      install(Logging) { level = if (platformLogEnabled) LogLevel.INFO else LogLevel.NONE }
+      // 配置请求/响应日志：自定义 logger 脱敏 URL query 后走 platformLog("HTTP", ...)；
+      // release（platformLogEnabled=false）下关闭，避免 URL 查询参数进入日志。
+      install(Logging) {
+        logger = RedactingHttpLogger()
+        level = if (platformLogEnabled) LogLevel.INFO else LogLevel.NONE
+      }
 
       // 配置 Bearer 认证
       install(Auth) {

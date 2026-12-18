@@ -7,6 +7,7 @@ import cn.edu.ubaa.api.feature.CardApiBackend
 import cn.edu.ubaa.api.feature.CardPayWay
 import cn.edu.ubaa.api.feature.CardRechargeResult
 import cn.edu.ubaa.api.network.platformLog
+import cn.edu.ubaa.api.network.redactUrlsInLogText
 import cn.edu.ubaa.model.dto.CardBalanceData
 import cn.edu.ubaa.model.dto.CardBalanceResponse
 import io.ktor.client.request.get
@@ -141,7 +142,11 @@ internal class LocalCardApiBackend : CardApiBackend {
       // 不在 API 层调 initiatePay（避免把支付方式锁定在订单上）。
       Result.success(CardRechargeResult(cashierUrl = resolvedCashierUrl.ifBlank { null }))
     } catch (e: ApiCallException) {
-      platformLog("CR", "充值失败(ApiCall): ${e.message} :: ${e.status}")
+      // 异常 message 可能内嵌带 query 的 URL（如收银台/跳转地址），日志先脱敏。
+      platformLog(
+          "CR",
+          "充值失败(ApiCall): ${redactUrlsInLogText(e.message.orEmpty())} :: ${e.status}",
+      )
       Result.failure(
           ApiCallException(
               "充值失败: ${e.message}",
@@ -150,7 +155,10 @@ internal class LocalCardApiBackend : CardApiBackend {
           )
       )
     } catch (e: Exception) {
-      platformLog("CR", "充值失败: ${e.message} :: ${e::class.simpleName}")
+      platformLog(
+          "CR",
+          "充值失败: ${redactUrlsInLogText(e.message ?: e::class.simpleName.orEmpty())} :: ${e::class.simpleName}",
+      )
       Result.failure(
           ApiCallException(
               "充值失败: ${e.message ?: e::class.simpleName}",

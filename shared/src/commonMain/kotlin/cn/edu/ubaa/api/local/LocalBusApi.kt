@@ -7,6 +7,7 @@ import cn.edu.ubaa.api.feature.BusApi
 import cn.edu.ubaa.api.feature.BusApiBackend
 import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.api.network.redactUrlForLog
+import cn.edu.ubaa.api.network.redactUrlsInLogText
 import cn.edu.ubaa.model.dto.BusBuyResultDto
 import cn.edu.ubaa.model.dto.BusIndexPageDto
 import cn.edu.ubaa.model.dto.BusSessionUserDto
@@ -315,7 +316,11 @@ internal class LocalBusApiBackend : BusApiBackend {
       }
       return false
     } catch (e: Exception) {
-      platformLog("BUS", "CAS manual failed: ${e.message}")
+      // 异常 message 可能内嵌完整 URL（含 ticket 等 query），日志先脱敏。
+      platformLog(
+          "BUS",
+          "CAS manual failed: ${redactUrlsInLogText(e.message ?: e::class.simpleName.orEmpty())}",
+      )
       return false
     } finally {
       client.close()
@@ -366,7 +371,10 @@ internal class LocalBusApiBackend : BusApiBackend {
       // 校车若认 token 但不种 beihang2，后续请求持续带 token 也能用
       return body.contains("csrf_token") || body.contains("shiftsDateList")
     } catch (e: Exception) {
-      platformLog("BUS", "tokenDirect failed: ${e.message}")
+      platformLog(
+          "BUS",
+          "tokenDirect failed: ${redactUrlsInLogText(e.message ?: e::class.simpleName.orEmpty())}",
+      )
       return false
     } finally {
       client.close()

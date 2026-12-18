@@ -8,6 +8,8 @@ import cn.edu.ubaa.api.feature.ZfwPayPageData
 import cn.edu.ubaa.api.feature.ZfwPayResult
 import cn.edu.ubaa.api.network.DebugFileSink
 import cn.edu.ubaa.api.network.platformLog
+import cn.edu.ubaa.api.network.redactUrlsInLogText
+import cn.edu.ubaa.api.network.summarizeUrlForLog
 import cn.edu.ubaa.api.plantform.PlatformRsaPkcs1Encrypt
 import cn.edu.ubaa.model.dto.TrafficData
 import cn.edu.ubaa.model.dto.ZfwValidateResponse
@@ -47,7 +49,8 @@ internal class LocalZfwApiBackend : ZfwApiBackend {
     val client = orCreateClient()
     val loginPage = fetchLoginPage(client)
     lastLoginPage = loginPage
-    platformLog("ZFW", "fetchCaptcha: captchaSrc=${loginPage.captchaSrc}")
+    // captchaSrc 可能是带 query 的 URL，也可能是超长 base64 data URL：只记录摘要，不输出原始值。
+    platformLog("ZFW", "fetchCaptcha: captchaSrc=${summarizeUrlForLog(loginPage.captchaSrc)}")
     val captchaUrl = resolveCaptchaUrl(loginPage.captchaSrc)
     val response = client.get(captchaUrl) { header(HttpHeaders.Accept, "image/*,*/*") }
     platformLog("ZFW", "fetchCaptcha: status=${response.status}")
@@ -78,9 +81,10 @@ internal class LocalZfwApiBackend : ZfwApiBackend {
       val client = sessionClient ?: return Result.failure(ApiCallException("请先获取验证码"))
       val loginPage = lastLoginPage ?: return Result.failure(ApiCallException("请先获取验证码"))
       val encryptedPassword = encryptPassword(password, loginPage.rsaPublicKeyPem)
+      // username 是学号（个人敏感信息），日志只记录长度。
       platformLog(
           "ZFW",
-          "login: username=$username, captchaLen=${captcha.length}, csrfParam=${loginPage.csrfParam}, rsaKeyFromPage=${loginPage.rsaPublicKeyPem.isNotBlank()}",
+          "login: usernameLen=${username.length}, captchaLen=${captcha.length}, csrfParam=${loginPage.csrfParam}, rsaKeyFromPage=${loginPage.rsaPublicKeyPem.isNotBlank()}",
       )
       val validateResponse =
           validateUser(
@@ -133,7 +137,11 @@ internal class LocalZfwApiBackend : ZfwApiBackend {
         val dashHtml = dashResponse.bodyAsText()
         DebugFileSink.write("zfw_dashboard.html", dashHtml)
       } catch (e: Exception) {
-        DebugFileSink.write("zfw_dashboard_error.txt", e.message ?: "unknown")
+        // 异常 message 可能内嵌带 query 的 URL；写入调试文件前同样脱敏。
+        DebugFileSink.write(
+            "zfw_dashboard_error.txt",
+            redactUrlsInLogText(e.message ?: "unknown"),
+        )
       }
       Result.success(ZfwLoginResult.Success(cookies))
     } catch (e: Exception) {

@@ -1,6 +1,7 @@
 package cn.edu.ubaa.api.local
 
 import cn.edu.ubaa.api.ConnectionMode
+import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.model.dto.CgyyClickWordCaptchaDto
 import cn.edu.ubaa.model.dto.CgyySportOrderSubmitRequest
 import io.ktor.client.request.forms.FormDataContent
@@ -481,14 +482,19 @@ internal class LocalCgyyClient(
 
     val body = response.bodyAsText()
     if (operation == "submit_sport_order") {
-      // 诊断：运动场下单响应（无论成败）都打印 HTTP 状态与响应体头部
-      println(
-          "UBAA_GRAB submit http status=${response.status} len=${body.length} head=${body.take(300)}"
+      // 诊断：运动场下单响应（无论成败）都打印 HTTP 状态与响应体头部。
+      // 走 platformLog：debug 可见，release（platformLogEnabled=false）不再输出。
+      platformLog(
+          "GRAB",
+          "UBAA_GRAB submit http status=${response.status} len=${body.length} head=${body.take(300)}",
       )
     }
     if (operation == "get_venue_entry_code") {
-      // 诊断：预约码响应（无论成败）都打印 HTTP 状态与完整响应体
-      println("UBAA_GRAB entrycode http status=${response.status} len=${body.length} body=$body")
+      // 诊断：预约码响应（无论成败）都打印 HTTP 状态与完整响应体（仅 debug）。
+      platformLog(
+          "GRAB",
+          "UBAA_GRAB entrycode http status=${response.status} len=${body.length} body=$body",
+      )
     }
     if (isLoginRedirect(response, body)) {
       accessToken = null
@@ -524,8 +530,8 @@ internal class LocalCgyyClient(
     val code = raw["code"]?.jsonPrimitive?.intOrNull
     if (code != 200) {
       if (operation == "submit_sport_order") {
-        // 诊断：运动场下单失败时打印完整原始响应（含 data.repCode/repMsg 真实业务原因）
-        println("UBAA_GRAB non200 op=$operation path=$pathOnly code=$code raw=$raw")
+        // 诊断：运动场下单失败时打印完整原始响应（含 data.repCode/repMsg 真实业务原因；仅 debug）。
+        platformLog("GRAB", "UBAA_GRAB non200 op=$operation path=$pathOnly code=$code raw=$raw")
       }
       throw LocalCgyyApiException(
           raw["message"]?.jsonPrimitive?.contentOrNull ?: "${venueLabel}系统请求失败",
