@@ -88,8 +88,7 @@ class LocalConnectionSessionValidationTest {
     useMockUpstream(
         MockEngine {
           respond(
-              content =
-                  ByteReadChannel("<!DOCTYPE html><html><body>统一身份认证登录</body></html>"),
+              content = ByteReadChannel("<!DOCTYPE html><html><body>统一身份认证登录</body></html>"),
               status = HttpStatusCode.OK,
               headers = headersOf(HttpHeaders.ContentType, "text/html"),
           )
@@ -118,11 +117,7 @@ class LocalConnectionSessionValidationTest {
   @Test
   fun `validate returns invalid for json with unexpected field types`() = runTest {
     val responses = ArrayDeque(listOf("""{"code":0,"data":"unexpected"}""", """{"data":null}"""))
-    useMockUpstream(
-        MockEngine {
-          respondJson(responses.removeFirst())
-        }
-    )
+    useMockUpstream(MockEngine { respondJson(responses.removeFirst()) })
 
     assertEquals(
         LocalConnectionSessionValidationState.Invalid,
@@ -136,7 +131,8 @@ class LocalConnectionSessionValidationTest {
 
   @Test
   fun `validate returns transient error on server error and invalid on unauthorized`() = runTest {
-    val responses = ArrayDeque(listOf(HttpStatusCode.ServiceUnavailable, HttpStatusCode.Unauthorized))
+    val responses =
+        ArrayDeque(listOf(HttpStatusCode.ServiceUnavailable, HttpStatusCode.Unauthorized))
     useMockUpstream(
         MockEngine {
           respond(
@@ -158,22 +154,14 @@ class LocalConnectionSessionValidationTest {
 
   @Test
   fun `validate rethrows cancellation instead of converting it to invalid`() = runTest {
-    useMockUpstream(
-        MockEngine {
-          throw CancellationException("cancelled by caller")
-        }
-    )
+    useMockUpstream(MockEngine { throw CancellationException("cancelled by caller") })
 
     assertFailsWith<CancellationException> { validateLocalConnectionSession() }
   }
 
   @Test
   fun `resolveLocalBusinessAuthenticationFailure rethrows cancellation`() = runTest {
-    useMockUpstream(
-        MockEngine {
-          throw CancellationException("cancelled by caller")
-        }
-    )
+    useMockUpstream(MockEngine { throw CancellationException("cancelled by caller") })
 
     assertFailsWith<CancellationException> {
       resolveLocalBusinessAuthenticationFailure("evaluation_error")

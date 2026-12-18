@@ -8,8 +8,7 @@ import kotlin.test.assertTrue
 
 class DebugFileSinkTest {
   private val fileName = "debug_file_sink_gate_test_${System.nanoTime()}.txt"
-  private val file =
-      File(File(System.getProperty("java.io.tmpdir"), "ubaa_debug"), fileName)
+  private val file = File(File(System.getProperty("java.io.tmpdir"), "ubaa_debug"), fileName)
 
   @AfterTest
   fun cleanup() {

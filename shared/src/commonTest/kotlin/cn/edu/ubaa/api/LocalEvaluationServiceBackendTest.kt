@@ -720,40 +720,41 @@ class LocalEvaluationServiceBackendTest {
   }
 
   @Test
-  fun `getAllEvaluations reports unauthenticated failure when evaluation session expired`() = runTest {
-    var taskRequests = 0
-    val engine = MockEngine { request ->
-      when {
-        request.url.encodedPath == "/pjxt/cas" ->
-            respond(
-                content =
-                    ByteReadChannel(
-                        """<!DOCTYPE html><html><body><form><input name="execution" value="e1">统一身份认证</form></body></html>"""
-                    ),
-                status = HttpStatusCode.OK,
-                headers = headersOf(HttpHeaders.ContentType, "text/html"),
-            )
-        request.url.host == "uc.buaa.edu.cn" && request.url.encodedPath == "/api/uc/status" ->
-            respondJson("""{"code":10600,"data":null}""")
-        request.url.encodedPath ==
-            "/pjxt/personnelEvaluation/listObtainPersonnelEvaluationTasks" -> {
-          taskRequests++
-          respondJson("""{"code":200,"result":{"list":[]}}""")
+  fun `getAllEvaluations reports unauthenticated failure when evaluation session expired`() =
+      runTest {
+        var taskRequests = 0
+        val engine = MockEngine { request ->
+          when {
+            request.url.encodedPath == "/pjxt/cas" ->
+                respond(
+                    content =
+                        ByteReadChannel(
+                            """<!DOCTYPE html><html><body><form><input name="execution" value="e1">统一身份认证</form></body></html>"""
+                        ),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "text/html"),
+                )
+            request.url.host == "uc.buaa.edu.cn" && request.url.encodedPath == "/api/uc/status" ->
+                respondJson("""{"code":10600,"data":null}""")
+            request.url.encodedPath ==
+                "/pjxt/personnelEvaluation/listObtainPersonnelEvaluationTasks" -> {
+              taskRequests++
+              respondJson("""{"code":200,"result":{"list":[]}}""")
+            }
+            else -> error("Unexpected url: ${request.url}")
+          }
         }
-        else -> error("Unexpected url: ${request.url}")
+        useMockUpstream(engine)
+
+        val result = LocalEvaluationServiceBackend().getAllEvaluations()
+
+        assertTrue(result.isFailure)
+        val error = assertIs<ApiCallException>(result.exceptionOrNull())
+        assertEquals("unauthenticated", error.code)
+        assertEquals("登录状态已失效，请重新登录", error.message)
+        assertEquals(0, taskRequests)
+        assertEquals(null, LocalAuthSessionStore.get())
       }
-    }
-    useMockUpstream(engine)
-
-    val result = LocalEvaluationServiceBackend().getAllEvaluations()
-
-    assertTrue(result.isFailure)
-    val error = assertIs<ApiCallException>(result.exceptionOrNull())
-    assertEquals("unauthenticated", error.code)
-    assertEquals("登录状态已失效，请重新登录", error.message)
-    assertEquals(0, taskRequests)
-    assertEquals(null, LocalAuthSessionStore.get())
-  }
 
   private fun useMockUpstream(engine: MockEngine) {
     LocalUpstreamClientProvider.clientFactory = { followRedirects ->
