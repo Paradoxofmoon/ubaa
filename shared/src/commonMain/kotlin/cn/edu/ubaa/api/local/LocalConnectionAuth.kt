@@ -18,6 +18,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.util.date.GMTDate
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -102,7 +103,15 @@ internal suspend fun validateLocalConnectionSession(): LocalConnectionSessionVal
     return LocalConnectionSessionValidationState.Invalid
   }
 
-  val payload = localConnectionAuthJson.decodeFromString<UserInfoResponse>(body)
+  // 响应体形如 JSON 但结构变化/字段类型不符/被截断时，一律视为会话无效，而不是把解码异常抛给上层。
+  val payload =
+      try {
+        localConnectionAuthJson.decodeFromString<UserInfoResponse>(body)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        return LocalConnectionSessionValidationState.Invalid
+      }
   val user = payload.data ?: return LocalConnectionSessionValidationState.Invalid
   if (payload.code != 0) {
     return LocalConnectionSessionValidationState.Invalid
@@ -123,7 +132,14 @@ internal suspend fun resolveLocalBusinessAuthenticationFailure(
     fallbackCode: String,
     fallbackStatus: HttpStatusCode = HttpStatusCode.BadGateway,
 ): ApiCallException {
-  val validation = runCatching { validateLocalConnectionSession() }.getOrNull()
+  val validation =
+      try {
+        validateLocalConnectionSession()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        null
+      }
   return if (validation == LocalConnectionSessionValidationState.Invalid) {
     clearLocalConnectionSession()
     localUnauthenticatedApiException()

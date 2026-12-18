@@ -4,6 +4,7 @@ import cn.edu.ubaa.api.ConnectionMode
 import cn.edu.ubaa.api.ConnectionRuntime
 import cn.edu.ubaa.api.ResettableSharedInstance
 import cn.edu.ubaa.api.core.getDefaultEngine
+import cn.edu.ubaa.api.network.platformLogEnabled
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
@@ -98,7 +99,8 @@ private fun buildLocalUpstreamClient(
           }
       )
     }
-    install(Logging) { level = LogLevel.INFO }
+    // release（platformLogEnabled=false）关闭 Ktor 请求日志，避免含学号等查询参数的 URL 进入日志。
+    install(Logging) { level = if (platformLogEnabled) LogLevel.INFO else LogLevel.NONE }
     install(HttpCookies) { storage = cookieStorage }
     install(HttpTimeout) {
       requestTimeoutMillis = 30_000
