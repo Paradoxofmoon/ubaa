@@ -7,9 +7,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 导航元数据的一致性约束：新增页面时最容易漏掉的几处（标题、底部 Tab 归属、底部导航可见性）在这里钉死。
- */
+/** 导航元数据的一致性约束：新增页面时最容易漏掉的几处（标题、底部 Tab 归属、底部导航可见性）在这里钉死。 */
 class AppScreenNavigationTest {
 
   @Test

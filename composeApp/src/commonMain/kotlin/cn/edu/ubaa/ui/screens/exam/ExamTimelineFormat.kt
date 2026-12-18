@@ -62,9 +62,11 @@ internal fun sortExamDateKeys(keys: Collection<String>, descending: Boolean): Li
 internal fun parseExamDate(raw: String?): LocalDate? {
   val text = raw?.trim().orEmpty()
   if (text.isEmpty()) return null
-  runCatching { LocalDate.parse(text) }.getOrNull()?.let {
-    return it
-  }
+  runCatching { LocalDate.parse(text) }
+      .getOrNull()
+      ?.let {
+        return it
+      }
   val match = FLEXIBLE_EXAM_DATE_PATTERN.find(text) ?: return null
   val (year, month, day) = match.destructured
   return runCatching { LocalDate(year.toInt(), month.toInt(), day.toInt()) }.getOrNull()
@@ -74,9 +76,11 @@ internal fun parseExamDate(raw: String?): LocalDate? {
 internal fun parseExamClockTime(raw: String?): LocalTime? {
   val text = raw?.trim().orEmpty().substringAfter(' ').trim()
   if (text.isEmpty()) return null
-  runCatching { LocalTime.parse(text) }.getOrNull()?.let {
-    return it
-  }
+  runCatching { LocalTime.parse(text) }
+      .getOrNull()
+      ?.let {
+        return it
+      }
   val parts = text.split(':')
   if (parts.size < 2) return null
   val hour = parts[0].toIntOrNull() ?: return null

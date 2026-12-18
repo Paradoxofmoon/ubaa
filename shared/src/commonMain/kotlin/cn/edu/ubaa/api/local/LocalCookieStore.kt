@@ -30,8 +30,8 @@ internal object LocalCookieStore {
   /**
    * 全进程共享的 cookie 存储锁。
    *
-   * 同一个模式下可能同时存在多个 [PersistentLocalCookieStorage] 实例（共享 client、每次新建的 no-redirect client、 各后端自建的 client
-   * 等）。cookie 的「读-改-写」必须由同一把锁串行化，否则两个实例并发写入时会互相覆盖、丢登录态。
+   * 同一个模式下可能同时存在多个 [PersistentLocalCookieStorage] 实例（共享 client、每次新建的 no-redirect client、 各后端自建的
+   * client 等）。cookie 的「读-改-写」必须由同一把锁串行化，否则两个实例并发写入时会互相覆盖、丢登录态。
    */
   private val mutex = Mutex()
 

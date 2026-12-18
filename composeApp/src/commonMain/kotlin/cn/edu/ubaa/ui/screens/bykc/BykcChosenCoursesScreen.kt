@@ -151,9 +151,7 @@ fun BykcChosenCourseCard(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          course.subCategory?.let { subCategory ->
-            BykcTag(text = subCategory.displayName)
-          }
+          course.subCategory?.let { subCategory -> BykcTag(text = subCategory.displayName) }
           if (hasSignPoints) {
             BykcTag(text = "自主签到")
           }

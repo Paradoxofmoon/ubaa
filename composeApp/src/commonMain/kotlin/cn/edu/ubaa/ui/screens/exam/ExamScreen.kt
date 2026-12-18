@@ -356,4 +356,3 @@ fun ExamCard(exam: Exam, showSeat: Boolean, isFinished: Boolean = false) {
     }
   }
 }
-

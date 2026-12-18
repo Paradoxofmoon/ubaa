@@ -214,13 +214,15 @@ private fun YgdkRecordCard(record: YgdkRecordDto) {
             fontWeight = FontWeight.Bold,
         )
       }
-      record.place?.takeIf { it.isNotBlank() }?.let {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(LocalAppIcons.current.Place, contentDescription = null)
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(text = it, style = MaterialTheme.typography.bodyMedium)
-        }
-      }
+      record.place
+          ?.takeIf { it.isNotBlank() }
+          ?.let {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(LocalAppIcons.current.Place, contentDescription = null)
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(text = it, style = MaterialTheme.typography.bodyMedium)
+            }
+          }
       Text(
           text = record.displayTimeText(),
           style = MaterialTheme.typography.bodyMedium,

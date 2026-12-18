@@ -53,9 +53,8 @@ fun payLaunchNotice(phase: PayLaunchPhase, channel: String?): PayNotice? {
 /**
  * 弹窗形态的支付唤起反馈，供没有合适内联位置放提示条的页面（场馆预约、抢场）复用。
  *
- * 只在「已唤起」和「失败」两个阶段弹：这两态才需要用户决策。主按钮文案与动作由 [PayLaunchState.notice] 决定：
- * 捕获到 scheme 时（含自动重拉达到上限后的 Failed）给的是 **重放同一笔订单 scheme** 的「再试一次」，不会重新下单；
- * 没有 scheme 可重放时才是「知道了」。
+ * 只在「已唤起」和「失败」两个阶段弹：这两态才需要用户决策。主按钮文案与动作由 [PayLaunchState.notice] 决定： 捕获到 scheme 时（含自动重拉达到上限后的
+ * Failed）给的是 **重放同一笔订单 scheme** 的「再试一次」，不会重新下单； 没有 scheme 可重放时才是「知道了」。
  */
 @Composable
 fun PayLaunchNoticeDialog(

@@ -111,7 +111,10 @@ internal class LocalCardApiBackend : CardApiBackend {
       }
       // 2. 获取实名信息（学号 + 姓名）——属于个人敏感信息，不写入日志
       val (stuNo, realName) = fetchFeeInfo()
-      platformLog("CR", "实名信息获取完成: hasStuNo=${stuNo.isNotBlank()} hasRealName=${realName.isNotBlank()}")
+      platformLog(
+          "CR",
+          "实名信息获取完成: hasStuNo=${stuNo.isNotBlank()} hasRealName=${realName.isNotBlank()}",
+      )
       if (stuNo.isBlank() || realName.isBlank()) {
         throw ApiCallException("获取校园卡实名信息失败", HttpStatusCode.BadGateway, "card_error")
       }

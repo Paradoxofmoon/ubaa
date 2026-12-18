@@ -89,9 +89,7 @@ fun CgyyWebViewReserveScreen(
       modifier = modifier,
       isLoading = preparing,
       error = error,
-      onRetry = {
-        if (!preparing) attempt++
-      },
+      onRetry = { if (!preparing) attempt++ },
   ) {
     InAppWebView(
         url = reserveUrl,

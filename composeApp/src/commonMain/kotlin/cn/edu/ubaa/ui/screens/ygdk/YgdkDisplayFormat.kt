@@ -20,9 +20,7 @@ internal fun YgdkOverviewResponse?.weeklySummaryText(): String? {
   else "本周打卡 $weekCount 次"
 }
 
-/**
- * 打卡记录时间展示：开始、结束都在时展示为 `开始 - 结束时间`（结束只取时分）； 只有开始时间时展示开始时间；否则视为时间待定。
- */
+/** 打卡记录时间展示：开始、结束都在时展示为 `开始 - 结束时间`（结束只取时分）； 只有开始时间时展示开始时间；否则视为时间待定。 */
 internal fun YgdkRecordDto.displayTimeText(): String {
   val start = startTime?.trim().orEmpty()
   val end = endTime?.trim().orEmpty()
@@ -34,5 +32,6 @@ internal fun YgdkRecordDto.displayTimeText(): String {
 }
 
 /** 列表展示用去重：分页期间若服务端数据前移导致同一条记录跨页重复，避免 LazyColumn key 冲突。 */
-internal fun List<YgdkRecordDto>.dedupeByRecordId(): List<YgdkRecordDto> =
-    distinctBy { it.recordId }
+internal fun List<YgdkRecordDto>.dedupeByRecordId(): List<YgdkRecordDto> = distinctBy {
+  it.recordId
+}

@@ -397,4 +397,3 @@ private fun campusSortKey(name: String): Int =
       name.contains("沙河") -> 1
       else -> 99
     }
-

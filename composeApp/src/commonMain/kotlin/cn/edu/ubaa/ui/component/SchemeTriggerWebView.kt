@@ -111,9 +111,7 @@ fun SchemeTriggerWebView(
         onPageError = { msg ->
           if (!finished) {
             // 只上报关键诊断：PAYDEBUG 自动点击结果、页面开始加载(含实际 URL)、主框架加载失败
-            if (msg.contains("PAYDEBUG") ||
-                msg.contains("页面开始加载") ||
-                msg.contains("页面加载失败")) {
+            if (msg.contains("PAYDEBUG") || msg.contains("页面开始加载") || msg.contains("页面加载失败")) {
               platformLog("PAY", msg.take(200))
               onDiagnose(msg.take(160))
             }

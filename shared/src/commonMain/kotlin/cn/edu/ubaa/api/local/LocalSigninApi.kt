@@ -92,8 +92,7 @@ internal class LocalSigninApiBackend : SigninApiBackend {
           throw e
         } catch (_: Exception) {
           null
-        }
-            ?: return retryTodayClassesOrFail(authSession, allowRetry)
+        } ?: return retryTodayClassesOrFail(authSession, allowRetry)
 
     return try {
       fetchTodayClasses(authSession, signinSession, allowRetry)
@@ -162,14 +161,10 @@ internal class LocalSigninApiBackend : SigninApiBackend {
                 else null
               }
         }
-    return Result.success(
-        SigninStatusResponse(code = 200, message = "获取成功", data = classes)
-    )
+    return Result.success(SigninStatusResponse(code = 200, message = "获取成功", data = classes))
   }
 
-  /**
-   * 失败收口：允许重试时作废 iclass 会话并重新登录一次，再重新拉取；重试仍失败（或不允许重试）则返回失败。
-   */
+  /** 失败收口：允许重试时作废 iclass 会话并重新登录一次，再重新拉取；重试仍失败（或不允许重试）则返回失败。 */
   private suspend fun retryTodayClassesOrFail(
       authSession: LocalAuthSession,
       allowRetry: Boolean,

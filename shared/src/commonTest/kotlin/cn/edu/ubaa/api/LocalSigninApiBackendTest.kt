@@ -1015,7 +1015,10 @@ class LocalSigninApiBackendTest {
     val second = async { api.getTodayClasses() }
     val results = listOf(first.await(), second.await())
 
-    assertTrue(results.all { it.isSuccess }, results.map { it.exceptionOrNull()?.message }.toString())
+    assertTrue(
+        results.all { it.isSuccess },
+        results.map { it.exceptionOrNull()?.message }.toString(),
+    )
     assertEquals(1, loginRequests, "concurrent callers must share a single iclass login")
     assertEquals(2, classRequests)
   }

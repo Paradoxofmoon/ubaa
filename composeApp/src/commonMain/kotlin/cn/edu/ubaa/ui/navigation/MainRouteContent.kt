@@ -86,8 +86,7 @@ import cn.edu.ubaa.ui.screens.ygdk.YgdkViewModel
 /**
  * 主屏内容区的渲染分发：从 MainAppScreen 拆出来的「屏幕 → 页面」映射 + 各页面「ViewModel → 屏幕回调」的接线。
  *
- * MainAppScreen 只保留状态编排、导航和全局顶栏/底栏；具体某个页面渲染什么、回调接到哪个 ViewModel
- * 都在这个文件里。按业务域分成三组：
+ * MainAppScreen 只保留状态编排、导航和全局顶栏/底栏；具体某个页面渲染什么、回调接到哪个 ViewModel 都在这个文件里。按业务域分成三组：
  * - [HomeGroupRoute]：首页、功能宫格、我的/设置/关于
  * - [StudyGroupRoute]：课表、考试、成绩、博雅、空教室、SPOC、希冀
  * - [LifeGroupRoute]：研讨室/场馆、校车、评教、阳光打卡、图书馆、校园卡、校园网、电费
@@ -337,9 +336,7 @@ private fun StudyGroupRoute(screen: AppScreen, deps: MainRouteDeps) {
               deps.selectedBykcCourseId?.let { deps.bykcViewModel.selectCourse(it) { _, _ -> } }
             },
             onDeselectClick = {
-              deps.selectedBykcCourseId?.let {
-                deps.bykcViewModel.deselectCourse(it) { _, _ -> }
-              }
+              deps.selectedBykcCourseId?.let { deps.bykcViewModel.deselectCourse(it) { _, _ -> } }
             },
             onSignInClick = {
               deps.selectedBykcCourseId?.let {

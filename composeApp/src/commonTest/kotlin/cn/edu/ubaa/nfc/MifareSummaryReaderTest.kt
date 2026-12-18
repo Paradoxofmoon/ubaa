@@ -23,11 +23,13 @@ class MifareSummaryReaderTest {
     return first
   }
 
-  private val defaultTrailer = ByteArray(16) { 0xFF.toByte() }.also {
-    it[6] = 0x07
-    it[7] = 0x80.toByte()
-    it[8] = 0x69
-  }
+  private val defaultTrailer =
+      ByteArray(16) { 0xFF.toByte() }
+          .also {
+            it[6] = 0x07
+            it[7] = 0x80.toByte()
+            it[8] = 0x69
+          }
 
   private fun zeros16(): ByteArray = ByteArray(16)
 

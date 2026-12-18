@@ -94,6 +94,5 @@ class YgdkDisplayFormatTest {
       id: Int = 1,
       startTime: String? = null,
       endTime: String? = null,
-  ): YgdkRecordDto =
-      YgdkRecordDto(recordId = id, startTime = startTime, endTime = endTime)
+  ): YgdkRecordDto = YgdkRecordDto(recordId = id, startTime = startTime, endTime = endTime)
 }

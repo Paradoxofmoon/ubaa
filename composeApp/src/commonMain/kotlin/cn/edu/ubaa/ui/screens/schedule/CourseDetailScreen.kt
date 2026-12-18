@@ -53,15 +53,15 @@ fun CourseDetailScreen(course: CourseClass, modifier: Modifier = Modifier) {
               fontWeight = FontWeight.Bold,
           )
 
-          course.courseSerialNo?.takeIf { it.isNotBlank() }?.let { serialNo ->
-            CourseInfoRow("课程序号", serialNo)
-          }
+          course.courseSerialNo
+              ?.takeIf { it.isNotBlank() }
+              ?.let { serialNo -> CourseInfoRow("课程序号", serialNo) }
 
           course.credit?.takeIf { it.isNotBlank() }?.let { credit -> CourseInfoRow("学分", credit) }
 
-          course.placeName?.takeIf { it.isNotBlank() }?.let { place ->
-            CourseInfoRow("上课地点", place)
-          }
+          course.placeName
+              ?.takeIf { it.isNotBlank() }
+              ?.let { place -> CourseInfoRow("上课地点", place) }
 
           if (!course.beginTime.isNullOrBlank() && !course.endTime.isNullOrBlank()) {
             CourseInfoRow("上课时间", "${course.beginTime} - ${course.endTime}")
@@ -94,13 +94,13 @@ fun CourseDetailScreen(course: CourseClass, modifier: Modifier = Modifier) {
                 fontWeight = FontWeight.Bold,
             )
 
-            course.weeksAndTeachers?.takeIf { it.isNotBlank() }?.let { weeksAndTeachers ->
-              CourseInfoRow("周次/教师", weeksAndTeachers)
-            }
+            course.weeksAndTeachers
+                ?.takeIf { it.isNotBlank() }
+                ?.let { weeksAndTeachers -> CourseInfoRow("周次/教师", weeksAndTeachers) }
 
-            course.teachingTarget?.takeIf { it.isNotBlank() }?.let { teachingTarget ->
-              CourseInfoRow("教学对象", teachingTarget)
-            }
+            course.teachingTarget
+                ?.takeIf { it.isNotBlank() }
+                ?.let { teachingTarget -> CourseInfoRow("教学对象", teachingTarget) }
           }
         }
       }

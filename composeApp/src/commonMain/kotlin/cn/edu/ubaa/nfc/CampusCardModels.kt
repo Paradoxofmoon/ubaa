@@ -39,8 +39,7 @@ data class MifareSummary(
     /**
      * 是否存在非零**数据块**（有数据说明这半部分承载了内容，而不只是 UID）。
      *
-     * 只统计业务数据块：每个扇区的尾块（sector trailer，含密钥与访问位）和 block 0 厂商块（UID 等）不计入，
-     * 否则出厂卡也会恒为 true。
+     * 只统计业务数据块：每个扇区的尾块（sector trailer，含密钥与访问位）和 block 0 厂商块（UID 等）不计入， 否则出厂卡也会恒为 true。
      */
     val hasNonZeroData: Boolean,
     /** 前几个**数据块**的内容预览（十六进制，不含扇区尾块），便于人工核对。 */

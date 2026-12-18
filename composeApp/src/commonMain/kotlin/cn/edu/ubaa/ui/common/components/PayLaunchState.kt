@@ -79,8 +79,8 @@ class PayLaunchState internal constructor(private val opener: (String) -> Boolea
   /**
    * 兜底超时：收银台 WebView 一直等不到结果、已被清理。
    *
-   * 只在仍停在 [PayLaunchPhase.Launching] 时降级为失败。若已经是「已唤起」或用户已手动重试过，
-   * 就不能再改回失败——否则用户正在支付 App 里操作，回到本页却看到「没能打开」。
+   * 只在仍停在 [PayLaunchPhase.Launching] 时降级为失败。若已经是「已唤起」或用户已手动重试过， 就不能再改回失败——否则用户正在支付 App
+   * 里操作，回到本页却看到「没能打开」。
    */
   fun onTimeout() {
     if (phase == PayLaunchPhase.Launching) phase = PayLaunchPhase.Failed
@@ -101,8 +101,8 @@ class PayLaunchState internal constructor(private val opener: (String) -> Boolea
    * 是否还能重放同一笔订单的 scheme。
    *
    * 捕获到 scheme 且没有因登录态失效而作废时，[PayLaunchPhase.Launched] 与 [PayLaunchPhase.Failed] 都允许重试：
-   * 自动重拉达到上限时状态是 Failed，但 scheme 还在——此时需要「再试一次」把同一笔订单再拉起，
-   * 不能只给「知道了」把 scheme 一起清掉（否则只能重新下单，可能撞上「旧单未关闭」）。
+   * 自动重拉达到上限时状态是 Failed，但 scheme 还在——此时需要「再试一次」把同一笔订单再拉起， 不能只给「知道了」把 scheme
+   * 一起清掉（否则只能重新下单，可能撞上「旧单未关闭」）。
    */
   val canRetry: Boolean
     get() =
@@ -112,7 +112,6 @@ class PayLaunchState internal constructor(private val opener: (String) -> Boolea
 
   /**
    * 提示条内容。
-   *
    * - [PayLaunchPhase.Launched]：已唤起但支付 App 可能没进支付页 → 提供「没反应？再试一次」；
    * - [PayLaunchPhase.Failed] 且已捕获 scheme（如自动重拉达到上限）→ 仍提供「再试一次」重放同一笔订单；
    * - 其它失败（页面加载失败 / 未能定位支付方式 / 收银台落登录页）→ 保持普通失败提示。

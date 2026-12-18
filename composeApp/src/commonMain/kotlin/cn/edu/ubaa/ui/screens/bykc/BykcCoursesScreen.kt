@@ -158,9 +158,7 @@ fun BykcCoursesScreen(
                     }
                   } else if (error == null) {
                     // 触发加载更多；出错时不再自动触发，避免失败后无限重试，改由顶部「重试」或下拉刷新
-                    LaunchedEffect(isLoading) {
-                      if (!isLoading) onLoadMore()
-                    }
+                    LaunchedEffect(isLoading) { if (!isLoading) onLoadMore() }
                     Spacer(modifier = Modifier.height(16.dp))
                   } else {
                     Spacer(modifier = Modifier.height(16.dp))
@@ -630,9 +628,7 @@ fun BykcCourseCard(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          course.subCategory?.let { subCategory ->
-            BykcTag(text = subCategory.displayName)
-          }
+          course.subCategory?.let { subCategory -> BykcTag(text = subCategory.displayName) }
           if (course.hasSignPoints) {
             BykcTag(text = "自主签到")
           }

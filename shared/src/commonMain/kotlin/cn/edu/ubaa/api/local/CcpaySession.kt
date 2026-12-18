@@ -4,7 +4,6 @@ import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.api.network.redactUrlForLog
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 
 /**
@@ -47,7 +46,10 @@ suspend fun ensureCcpaySession() {
             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         )
       }
-  platformLog("CCPAY", "CAS跳转 mall: status=${r2.status} url=${redactUrlForLog(r2.call.request.url.toString())}")
+  platformLog(
+      "CCPAY",
+      "CAS跳转 mall: status=${r2.status} url=${redactUrlForLog(r2.call.request.url.toString())}",
+  )
   // 触达 mall / cashier（响应体可能包含个人地址等信息，日志只记录状态码）
   val r3 =
       client.get(localUpstreamUrl("https://mall.cc-pay.cn/api/address")) {

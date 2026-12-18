@@ -4,12 +4,12 @@ package cn.edu.ubaa.nfc
  * 逐扇区读取 MIFARE Classic 并汇总的纯逻辑（不依赖 Android 框架，便于单测）。
  *
  * 两个容易踩的坑都在这里统一处理：
- * 1. **每个扇区的最后一块是 sector trailer**（Key A / 访问位 / Key B），不是业务数据。出厂卡的 trailer 默认
- *    `FF FF FF FF FF FF FF 07 80 69 FF FF ...`，恒非零；把它算进「是否有数据」会让「含数据」几乎永远为「是」。
- * 2. **block 0 是厂商块**（UID / BCC / SAK / ATQA），同样恒非零。`hasNonZeroData` 的语义是「除卡号外还有没有承载内容」，
- *    所以也不把 block 0 算作数据。
- * 3. **块号必须用 [firstBlockOfSector]（即 `MifareClassic.sectorToBlock`）**：4K 卡从 sector 32 起每扇区 16 块，
- *    旧的 `sector * 4 + i` 从 sector 33 起就会读错块（读到别的扇区，trailer 也被当成数据）。
+ * 1. **每个扇区的最后一块是 sector trailer**（Key A / 访问位 / Key B），不是业务数据。出厂卡的 trailer 默认 `FF FF FF FF FF FF
+ *    FF 07 80 69 FF FF ...`，恒非零；把它算进「是否有数据」会让「含数据」几乎永远为「是」。
+ * 2. **block 0 是厂商块**（UID / BCC / SAK / ATQA），同样恒非零。`hasNonZeroData` 的语义是「除卡号外还有没有承载内容」， 所以也不把
+ *    block 0 算作数据。
+ * 3. **块号必须用 [firstBlockOfSector]（即 `MifareClassic.sectorToBlock`）**：4K 卡从 sector 32 起每扇区 16 块， 旧的
+ *    `sector * 4 + i` 从 sector 33 起就会读错块（读到别的扇区，trailer 也被当成数据）。
  *
  * @param sectorCount 扇区总数（1K=16，4K=40）。
  * @param authenticate 用出厂默认密钥认证某个扇区是否成功（只读认证，不写卡）。

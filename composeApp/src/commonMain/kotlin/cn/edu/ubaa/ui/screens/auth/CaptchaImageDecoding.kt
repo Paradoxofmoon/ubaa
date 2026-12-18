@@ -12,11 +12,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 @OptIn(ExperimentalEncodingApi::class)
 internal fun decodeCaptchaImageBase64(raw: String?): ByteArray? {
   val payload =
-      raw
-          ?.substringAfter("base64,", raw)
+      raw?.substringAfter("base64,", raw)
           ?.filterNot { it.isWhitespace() }
-          ?.takeIf { it.isNotEmpty() }
-          ?: return null
+          ?.takeIf { it.isNotEmpty() } ?: return null
   val padded = payload + "=".repeat((4 - payload.length % 4) % 4)
   return runCatching { Base64.decode(padded) }.getOrNull()?.takeIf { it.isNotEmpty() }
 }

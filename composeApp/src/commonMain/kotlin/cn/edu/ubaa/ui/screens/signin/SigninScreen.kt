@@ -104,7 +104,8 @@ private fun SigninErrorNotice(message: String, onRetry: () -> Unit) {
 /**
  * 单个签到课程卡片。
  *
- * @param signInEnabled 是否允许发起签到；ViewModel 只有一个 signingInCourseId，同一时间只允许一个签到请求在途， 其它课程按钮在此期间保持禁用，避免并发签到互相覆盖状态。
+ * @param signInEnabled 是否允许发起签到；ViewModel 只有一个 signingInCourseId，同一时间只允许一个签到请求在途，
+ *   其它课程按钮在此期间保持禁用，避免并发签到互相覆盖状态。
  */
 @Composable
 fun SigninClassCard(

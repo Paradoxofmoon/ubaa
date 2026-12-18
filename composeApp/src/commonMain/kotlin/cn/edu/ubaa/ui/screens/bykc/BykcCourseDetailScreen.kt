@@ -467,4 +467,3 @@ fun DetailItem(
     }
   }
 }
-

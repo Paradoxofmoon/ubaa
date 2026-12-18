@@ -105,9 +105,7 @@ fun CgyyOrdersScreen(viewModel: CgyyViewModel) {
             ) {
               // 已有订单列表时刷新失败：保留旧数据并在顶部提示错误，可重试
               uiState.ordersError?.let { message ->
-                item {
-                  CgyyErrorBanner(message = message, onRetry = viewModel::loadOrders)
-                }
+                item { CgyyErrorBanner(message = message, onRetry = viewModel::loadOrders) }
               }
               items(uiState.orders.content) { order ->
                 CgyyOrderCard(

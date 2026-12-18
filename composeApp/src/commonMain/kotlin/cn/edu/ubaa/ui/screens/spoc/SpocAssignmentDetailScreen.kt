@@ -124,10 +124,7 @@ fun SpocAssignmentDetailScreen(
 
             DetailInfoCard(
                 title = "作业内容",
-                lines =
-                    listOf(
-                        detail.contentPlainText?.takeIf { it.isNotBlank() } ?: "暂无作业说明"
-                    ),
+                lines = listOf(detail.contentPlainText?.takeIf { it.isNotBlank() } ?: "暂无作业说明"),
             )
           }
     }

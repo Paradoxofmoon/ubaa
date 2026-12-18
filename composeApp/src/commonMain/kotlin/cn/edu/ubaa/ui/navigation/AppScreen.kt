@@ -86,8 +86,8 @@ object AppScreenGroups {
 /**
  * 屏幕所属的底部 Tab（决定进入该屏 / 回退到该屏时高亮哪个 tab；null 表示不改动当前高亮）。
  *
- * 之前 `navigateTo` 和 `navigateBack` 里各有一份 30 多行的 when 映射，加一个页面要改两处、还漏过
- * BUS_HOME / CAMPUS_CARD_READER；现在只维护这一份。
+ * 之前 `navigateTo` 和 `navigateBack` 里各有一份 30 多行的 when 映射，加一个页面要改两处、还漏过 BUS_HOME /
+ * CAMPUS_CARD_READER；现在只维护这一份。
  */
 internal fun appScreenBottomTab(screen: AppScreen): BottomNavTab? =
     when (screen) {

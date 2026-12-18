@@ -563,8 +563,7 @@ fun MainAppScreen(
           homeTodoLoading = homeTodoLoading,
           homeTodoLoadingSources = homeTodoLoadingSources,
           homeTodoFailedSources = homeTodoFailedSources,
-          signingTodoId =
-              signinUiState.signingInCourseId?.let { courseId -> "signin:$courseId" },
+          signingTodoId = signinUiState.signingInCourseId?.let { courseId -> "signin:$courseId" },
           onRetrySchedule = { scheduleViewModel.loadTodaySchedule() },
           onRefreshHome = { refreshHomeData() },
           onTodoClick = { todoItem -> handleHomeTodoClick(todoItem) },
