@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -27,8 +28,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -36,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import cn.edu.ubaa.model.dto.YgdkOverviewResponse
 import cn.edu.ubaa.model.dto.YgdkRecordDto
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 
@@ -50,6 +52,8 @@ fun YgdkHomeScreen(
     onMessageConsumed: () -> Unit,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
+  // 分页期间服务端数据前移可能导致同一 recordId 跨页重复；去重后再作为 LazyColumn key，避免重复 key 崩溃
+  val visibleRecords = remember(uiState.records) { uiState.records.dedupeByRecordId() }
 
   LaunchedEffect(uiState.submitMessage) {
     val message = uiState.submitMessage ?: return@LaunchedEffect
@@ -114,10 +118,19 @@ fun YgdkHomeScreen(
                 Button(onClick = onRefresh) { Text("刷新") }
               }
             }
-            if (uiState.records.isEmpty()) {
+            // 已有记录时刷新/加载更多失败：保留当前内容并在顶部提示错误，避免错误被静默吞掉
+            if (uiState.loadError != null && visibleRecords.isNotEmpty()) {
+              item {
+                YgdkErrorNotice(
+                    message = uiState.loadError,
+                    onRetry = onRefresh,
+                )
+              }
+            }
+            if (visibleRecords.isEmpty()) {
               item { YgdkInlineMessage("暂时还没有打卡记录") }
             } else {
-              items(uiState.records, key = { it.recordId }) { record ->
+              items(visibleRecords, key = { it.recordId }) { record ->
                 YgdkRecordCard(record = record)
               }
             }
@@ -196,12 +209,12 @@ private fun YgdkRecordCard(record: YgdkRecordDto) {
         Icon(LocalAppIcons.current.DirectionsRun, contentDescription = null)
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = record.itemName ?: "运动打卡",
+            text = record.itemName?.takeIf { it.isNotBlank() } ?: "运动打卡",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
       }
-      record.place?.let {
+      record.place?.takeIf { it.isNotBlank() }?.let {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(LocalAppIcons.current.Place, contentDescription = null)
           Spacer(modifier = Modifier.width(8.dp))
@@ -216,7 +229,7 @@ private fun YgdkRecordCard(record: YgdkRecordDto) {
       Text(
           text =
               buildString {
-                append(record.createdAtLabel ?: "提交时间未知")
+                append(record.createdAtLabel?.takeIf { it.isNotBlank() } ?: "提交时间未知")
                 if (record.images.isNotEmpty()) append(" · ${record.images.size} 张图片")
                 append(if (record.isOpen) " · 已分享" else " · 未分享")
               },
@@ -252,26 +265,25 @@ private fun YgdkInlineMessage(message: String) {
   )
 }
 
-private fun YgdkOverviewResponse?.summaryText(): String {
-  val summary = this?.summary
-  val count = summary?.termCount ?: 0
-  val target = summary?.termTarget
-  return if (target != null && target > 0) "本学期认定次数 $count / $target" else "本学期认定次数 $count 次"
-}
-
-private fun YgdkOverviewResponse?.weeklySummaryText(): String? {
-  val summary = this?.summary ?: return null
-  val weekCount = summary.weekCount ?: return null
-  return if (summary.weekTarget != null) "本周打卡 $weekCount / ${summary.weekTarget}"
-  else "本周打卡 $weekCount 次"
-}
-
-private fun YgdkRecordDto.displayTimeText(): String {
-  val start = startTime
-  val end = endTime
-  return when {
-    !start.isNullOrBlank() && !end.isNullOrBlank() -> "$start - ${end.substringAfter(' ', end)}"
-    !start.isNullOrBlank() -> start
-    else -> "时间待定"
+@Composable
+private fun YgdkErrorNotice(message: String, onRetry: () -> Unit) {
+  Surface(
+      modifier = Modifier.fillMaxWidth(),
+      color = MaterialTheme.colorScheme.errorContainer,
+      contentColor = MaterialTheme.colorScheme.onErrorContainer,
+      shape = RoundedCornerShape(12.dp),
+  ) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+          text = message,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.weight(1f),
+      )
+      TextButton(onClick = onRetry) { Text("重试") }
+    }
   }
 }

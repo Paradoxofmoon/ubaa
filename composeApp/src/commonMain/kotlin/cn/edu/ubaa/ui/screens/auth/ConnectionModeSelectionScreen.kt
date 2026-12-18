@@ -1,6 +1,5 @@
 package cn.edu.ubaa.ui.screens.auth
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.ConnectionMode
@@ -55,33 +57,42 @@ fun ConnectionModeSelectionScreen(
     )
     Spacer(modifier = Modifier.height(24.dp))
 
-    availableModes.forEach { mode ->
-      Card(
-          modifier =
-              Modifier.fillMaxWidth().clickable { selectedMode = mode }.padding(vertical = 6.dp),
-          colors =
-              CardDefaults.cardColors(
-                  containerColor =
-                      if (selectedMode == mode) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                      } else {
-                        MaterialTheme.colorScheme.surface
-                      }
-              ),
-      ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+      availableModes.forEach { mode ->
+        val selected = selectedMode == mode
+        Card(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .selectable(
+                        selected = selected,
+                        onClick = { selectedMode = mode },
+                        role = Role.RadioButton,
+                    )
+                    .padding(vertical = 6.dp),
+            colors =
+                CardDefaults.cardColors(
+                    containerColor =
+                        if (selected) {
+                          MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                          MaterialTheme.colorScheme.surface
+                        }
+                ),
         ) {
-          RadioButton(selected = selectedMode == mode, onClick = { selectedMode = mode })
-          Column(modifier = Modifier.padding(start = 12.dp)) {
-            Text(text = mode.displayName, style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = mode.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+          Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(selected = selected, onClick = null)
+            Column(modifier = Modifier.padding(start = 12.dp)) {
+              Text(text = mode.displayName, style = MaterialTheme.typography.titleMedium)
+              Spacer(modifier = Modifier.height(4.dp))
+              Text(
+                  text = mode.description,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
         }
       }
@@ -90,6 +101,7 @@ fun ConnectionModeSelectionScreen(
     Spacer(modifier = Modifier.height(24.dp))
     Button(
         onClick = { onConfirm(selectedMode) },
+        enabled = availableModes.isNotEmpty(),
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(vertical = 14.dp),
     ) {

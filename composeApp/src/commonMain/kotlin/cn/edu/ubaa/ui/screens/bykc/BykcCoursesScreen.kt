@@ -82,22 +82,41 @@ fun BykcCoursesScreen(
 
       when {
         isLoading && courses.isEmpty() -> {
-          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("加载中...") }
-          }
-        }
-        error != null -> {
           Box(
-              modifier = Modifier.fillMaxSize().padding(16.dp),
+              modifier = Modifier.fillMaxWidth().weight(1f),
               contentAlignment = Alignment.Center,
           ) {
-            Text(text = "加载失败: $error", color = MaterialTheme.colorScheme.error)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              CircularProgressIndicator()
+              Spacer(modifier = Modifier.height(8.dp))
+              Text("加载中...")
+            }
+          }
+        }
+        error != null && courses.isEmpty() -> {
+          Box(
+              modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
+              contentAlignment = Alignment.Center,
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(text = "加载失败: $error", color = MaterialTheme.colorScheme.error)
+              Spacer(modifier = Modifier.height(12.dp))
+              Button(onClick = onRefresh) { Text("重试") }
+            }
           }
         }
         else -> {
+          // 已有课程时刷新/加载更多失败：保留列表并在顶部提示错误，可重试
+          if (error != null) {
+            BykcInlineErrorNotice(
+                message = "加载失败: $error",
+                onRetry = onRefresh,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+          }
           LazyColumn(
               state = listState,
-              modifier = Modifier.fillMaxSize(),
+              modifier = Modifier.fillMaxWidth().weight(1f),
               contentPadding = PaddingValues(16.dp),
               verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
@@ -137,9 +156,13 @@ fun BykcCoursesScreen(
                       Spacer(modifier = Modifier.height(8.dp))
                       Text("加载更多课程...", style = MaterialTheme.typography.bodySmall)
                     }
+                  } else if (error == null) {
+                    // 触发加载更多；出错时不再自动触发，避免失败后无限重试，改由顶部「重试」或下拉刷新
+                    LaunchedEffect(isLoading) {
+                      if (!isLoading) onLoadMore()
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
                   } else {
-                    // 触发加载更多的区域
-                    LaunchedEffect(Unit) { onLoadMore() }
                     Spacer(modifier = Modifier.height(16.dp))
                   }
                 }
@@ -284,21 +307,10 @@ private fun BykcCourseFiltersBar(
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 activeFilterLabels.forEach { label ->
-                  SuggestionChip(
-                      onClick = {},
-                      label = {
-                        Text(
-                            text = label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                      },
-                      colors =
-                          SuggestionChipDefaults.suggestionChipColors(
-                              containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                              labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                          ),
+                  BykcTag(
+                      text = label,
+                      containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                      contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                   )
                 }
               }
@@ -333,14 +345,10 @@ private fun BykcCourseFiltersBar(
                   verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 activeFilterLabels.forEach { label ->
-                  SuggestionChip(
-                      onClick = {},
-                      label = { Text(label) },
-                      colors =
-                          SuggestionChipDefaults.suggestionChipColors(
-                              containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                              labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                          ),
+                  BykcTag(
+                      text = label,
+                      containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                      contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                   )
                 }
               }
@@ -623,18 +631,10 @@ fun BykcCourseCard(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           course.subCategory?.let { subCategory ->
-            SuggestionChip(
-                onClick = {},
-                label = {
-                  Text(subCategory.displayName, style = MaterialTheme.typography.labelSmall)
-                },
-            )
+            BykcTag(text = subCategory.displayName)
           }
           if (course.hasSignPoints) {
-            SuggestionChip(
-                onClick = {},
-                label = { Text("自主签到", style = MaterialTheme.typography.labelSmall) },
-            )
+            BykcTag(text = "自主签到")
           }
         }
       }
@@ -695,24 +695,23 @@ fun CourseStatusChip(status: BykcCourseStatus, selected: Boolean) {
             )
       }
 
-  AssistChip(
-      onClick = {},
-      label = {
-        Text(
-            text = if (selected) BykcCourseStatus.SELECTED.displayName else status.displayName,
-            style = MaterialTheme.typography.labelMedium,
-            color = labelColor,
-        )
-      },
+  BykcTag(
+      text = if (selected) BykcCourseStatus.SELECTED.displayName else status.displayName,
+      containerColor = containerColor,
+      contentColor = labelColor,
       leadingIcon =
           if (selected) {
-            { Icon(LocalAppIcons.current.Check, contentDescription = null, tint = labelColor) }
-          } else null,
-      colors =
-          AssistChipDefaults.assistChipColors(
-              containerColor = containerColor,
-              labelColor = labelColor,
-          ),
+            {
+              Icon(
+                  LocalAppIcons.current.Check,
+                  contentDescription = null,
+                  tint = labelColor,
+                  modifier = Modifier.size(18.dp),
+              )
+            }
+          } else {
+            null
+          },
   )
 }
 

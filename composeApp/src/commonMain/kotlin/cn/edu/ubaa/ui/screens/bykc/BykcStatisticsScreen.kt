@@ -18,93 +18,127 @@ import cn.edu.ubaa.ui.icons.LocalAppIcons
 @Composable
 fun BykcStatisticsScreen(viewModel: BykcViewModel) {
   val uiState by viewModel.statisticsState.collectAsState()
+  val stats = uiState.statistics
 
-  if (uiState.isLoading) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      CircularProgressIndicator()
+  when {
+    // 刚进入页面时 statistics 可能还没回来（isLoading 由协程设置），统一显示加载中，避免闪一帧空白
+    uiState.isLoading || (stats == null && uiState.error == null) -> {
+      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
+      }
     }
-    return
-  }
-
-  if (uiState.error != null) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      Text("加载失败: ${uiState.error}", color = MaterialTheme.colorScheme.error)
-    }
-    return
-  }
-
-  val stats = uiState.statistics ?: return
-
-  LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-    // 累计有效计数卡片
-    item {
-      Card(
-          modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-          colors =
-              CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    stats == null -> {
+      Box(
+          modifier = Modifier.fillMaxSize().padding(16.dp),
+          contentAlignment = Alignment.Center,
       ) {
-        Column(
-            modifier = Modifier.padding(16.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(
-              text = "总体净有效次数",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onPrimaryContainer,
+              text = "加载失败: ${uiState.error.orEmpty()}",
+              color = MaterialTheme.colorScheme.error,
           )
-          Text(
-              text = "${stats.totalValidCount}",
-              style = MaterialTheme.typography.displayLarge,
-              color = MaterialTheme.colorScheme.onPrimaryContainer,
-              fontWeight = FontWeight.Bold,
-          )
+          Spacer(modifier = Modifier.height(12.dp))
+          Button(onClick = viewModel::loadStatistics) { Text("重试") }
         }
       }
     }
-
-    // 统计报表
-    item {
-      Card(
-          modifier = Modifier.fillMaxWidth(),
-          elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-      ) {
-        Column {
-          // 表头
-          Row(
-              modifier =
-                  Modifier.fillMaxWidth()
-                      .background(MaterialTheme.colorScheme.surfaceVariant)
-                      .padding(12.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-                text = "课程小类",
-                modifier = Modifier.weight(1.5f),
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                text = "通过/指标",
-                modifier = Modifier.weight(1f),
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                text = "达标情况",
-                modifier = Modifier.weight(1f),
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.End,
-                style = MaterialTheme.typography.bodyMedium,
+    else -> {
+      LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        // 已有统计数据时刷新失败：保留旧数据并在顶部提示错误
+        uiState.error?.let { message ->
+          item {
+            BykcInlineErrorNotice(
+                message = "加载失败: $message",
+                onRetry = viewModel::loadStatistics,
+                modifier = Modifier.padding(bottom = 12.dp),
             )
           }
+        }
 
-          HorizontalDivider()
+        // 累计有效计数卡片
+        item {
+          Card(
+              modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+              colors =
+                  CardDefaults.cardColors(
+                      containerColor = MaterialTheme.colorScheme.primaryContainer
+                  ),
+          ) {
+            Column(
+                modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              Text(
+                  text = "总体净有效次数",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+              Text(
+                  text = "${stats.totalValidCount}",
+                  style = MaterialTheme.typography.displayLarge,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+        }
 
-          Column {
-            stats.categories.forEach { category ->
-              BykcStatRow(category)
-              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        // 统计报表
+        item {
+          Card(
+              modifier = Modifier.fillMaxWidth(),
+              elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+          ) {
+            Column {
+              // 表头
+              Row(
+                  modifier =
+                      Modifier.fillMaxWidth()
+                          .background(MaterialTheme.colorScheme.surfaceVariant)
+                          .padding(12.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                    text = "课程小类",
+                    modifier = Modifier.weight(1.5f),
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = "通过/指标",
+                    modifier = Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = "达标情况",
+                    modifier = Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+              }
+
+              HorizontalDivider()
+
+              Column {
+                if (stats.categories.isEmpty()) {
+                  Text(
+                      text = "暂无分类统计",
+                      modifier = Modifier.fillMaxWidth().padding(16.dp),
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      textAlign = TextAlign.Center,
+                  )
+                } else {
+                  stats.categories.forEach { category ->
+                    BykcStatRow(category)
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                  }
+                }
+              }
             }
           }
         }

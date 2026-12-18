@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -293,9 +295,13 @@ fun YgdkClockinFormScreen(
       Card(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier =
-                Modifier.fillMaxWidth().padding(16.dp).clickable {
-                  onShareChange(!uiState.form.shareToSquare)
-                },
+                Modifier.fillMaxWidth()
+                    .toggleable(
+                        value = uiState.form.shareToSquare,
+                        role = Role.Checkbox,
+                        onValueChange = onShareChange,
+                    )
+                    .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
           Icon(LocalAppIcons.current.Share, contentDescription = null)
@@ -308,7 +314,7 @@ fun YgdkClockinFormScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          Checkbox(checked = uiState.form.shareToSquare, onCheckedChange = onShareChange)
+          Checkbox(checked = uiState.form.shareToSquare, onCheckedChange = null)
         }
       }
     }
@@ -326,22 +332,28 @@ private fun YgdkItemSelectorDialog(
       onDismissRequest = onDismiss,
       title = { Text("选择运动项目") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 运动项目可能较多，弹窗内容需要可滚动，避免小屏下选项被裁掉
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           TextButton(onClick = { onSelect(null) }, modifier = Modifier.fillMaxWidth()) {
             Text("不设置，交给系统自动选择")
           }
           items.forEach { item ->
+            val selected = item.itemId == selectedItemId
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .clickable { onSelect(item.itemId) }
+                        .toggleable(
+                            value = selected,
+                            role = Role.Checkbox,
+                            onValueChange = { onSelect(item.itemId) },
+                        )
                         .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-              Checkbox(
-                  checked = item.itemId == selectedItemId,
-                  onCheckedChange = { onSelect(item.itemId) },
-              )
+              Checkbox(checked = selected, onCheckedChange = null)
               Text(item.name)
             }
           }

@@ -50,8 +50,6 @@ import cn.edu.ubaa.ui.icons.LocalAppIcons
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * 登录界面 Composable 函数。 提供用户名、密码、验证码（可选）输入以及记住密码、自动登录选项。
@@ -165,7 +163,9 @@ fun LoginScreen(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier =
-                Modifier.clickable { onRememberPasswordChange(!loginFormState.rememberPassword) },
+                Modifier.clickable(enabled = !isLoading) {
+                  onRememberPasswordChange(!loginFormState.rememberPassword)
+                },
         ) {
           Checkbox(
               checked = loginFormState.rememberPassword,
@@ -176,7 +176,10 @@ fun LoginScreen(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable { onAutoLoginChange(!loginFormState.autoLogin) },
+            modifier =
+                Modifier.clickable(enabled = !isLoading) {
+                  onAutoLoginChange(!loginFormState.autoLogin)
+                },
         ) {
           Checkbox(
               checked = loginFormState.autoLogin,
@@ -299,14 +302,8 @@ private fun CaptchaImage(
     isRefreshing: Boolean,
     modifier: Modifier = Modifier,
 ) {
-  @OptIn(ExperimentalEncodingApi::class)
   val imageBytes =
-      remember(captchaInfo.base64Image) {
-        captchaInfo.base64Image
-            ?.substringAfter("base64,", "")
-            ?.takeIf { it.isNotBlank() }
-            ?.let { Base64.decode(it) }
-      }
+      remember(captchaInfo.base64Image) { decodeCaptchaImageBase64(captchaInfo.base64Image) }
 
   Card(
       modifier = modifier.clickable(enabled = !isRefreshing, onClick = onClick),

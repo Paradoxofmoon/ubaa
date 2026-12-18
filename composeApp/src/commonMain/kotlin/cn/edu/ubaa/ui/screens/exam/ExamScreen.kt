@@ -16,10 +16,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.model.dto.Exam
 import cn.edu.ubaa.ui.icons.LocalAppIcons
-import kotlin.collections.get
-import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
-import kotlinx.datetime.*
 
 @Composable
 fun ExamScreen(viewModel: ExamViewModel) {
@@ -34,7 +30,11 @@ fun ExamScreen(viewModel: ExamViewModel) {
       }
       uiState.examData.error != null -> {
         Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-          Text(text = "加载失败: ${uiState.examData.error}", color = MaterialTheme.colorScheme.error)
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text = "加载失败: ${uiState.examData.error}", color = MaterialTheme.colorScheme.error)
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(onClick = { viewModel.ensureLoaded(forceRefresh = true) }) { Text("重试") }
+          }
         }
       }
       uiState.examData.data != null -> {
@@ -51,14 +51,15 @@ fun ExamScreen(viewModel: ExamViewModel) {
 fun ExamTimelineList(arranged: List<Exam>, notArranged: List<Exam>) {
   var showFinished by remember { mutableStateOf(false) }
 
-  val (finished, upcoming) = arranged.partition { isExamFinished(it) }
+  val now = currentExamLocalDateTime()
+  val (finished, upcoming) = arranged.partition { isExamFinished(it, now) }
 
-  // 按日期分组考试，未定日期排后
-  val groupedUpcoming = upcoming.groupBy { it.examDate?.substringBefore(" ") ?: "待定" }
-  val upcomingSortedKeys = groupedUpcoming.keys.sorted()
+  // 按日期分组考试，未定日期统一排后
+  val groupedUpcoming = upcoming.groupBy(::examDateGroupKey)
+  val upcomingSortedKeys = sortExamDateKeys(groupedUpcoming.keys, descending = false)
 
-  val groupedFinished = finished.groupBy { it.examDate?.substringBefore(" ") ?: "待定" }
-  val finishedSortedKeys = groupedFinished.keys.sortedDescending() // 已结束的按日期倒序排
+  val groupedFinished = finished.groupBy(::examDateGroupKey)
+  val finishedSortedKeys = sortExamDateKeys(groupedFinished.keys, descending = true) // 已结束的按日期倒序排
 
   LazyColumn(contentPadding = PaddingValues(16.dp)) {
     // 已结束考试折叠部分
@@ -97,7 +98,7 @@ fun ExamTimelineList(arranged: List<Exam>, notArranged: List<Exam>) {
           items(exams.size) { index ->
             ExamTimelineItem(
                 exam = exams[index],
-                dateString = if (index == 0) date else null,
+                dateString = if (index == 0) shortExamDateLabel(date) else null,
                 isLastInGroup = index == exams.size - 1,
                 isLastGlobal =
                     date == finishedSortedKeys.last() &&
@@ -137,7 +138,7 @@ fun ExamTimelineList(arranged: List<Exam>, notArranged: List<Exam>) {
         items(exams.size) { index ->
           ExamTimelineItem(
               exam = exams[index],
-              dateString = if (index == 0) date else null,
+              dateString = if (index == 0) shortExamDateLabel(date) else null,
               isLastInGroup = index == exams.size - 1,
               isLastGlobal =
                   date == upcomingSortedKeys.last() &&
@@ -189,18 +190,9 @@ fun ExamTimelineItem(
   Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
     // 左侧：日期与时间线
     Column(modifier = Modifier.width(60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-      if (dateString != null && dateString != "待定") {
-        // 解析日期为月-日
-        val shortDate =
-            try {
-              val parts = dateString.split("-")
-              if (parts.size >= 3) "${parts[1]}-${parts[2]}" else dateString
-            } catch (e: Exception) {
-              dateString
-            }
-
+      if (dateString != null) {
         Text(
-            text = shortDate,
+            text = dateString,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = timelineColor,
@@ -365,22 +357,3 @@ fun ExamCard(exam: Exam, showSeat: Boolean, isFinished: Boolean = false) {
   }
 }
 
-@OptIn(ExperimentalTime::class)
-private fun isExamFinished(exam: Exam): Boolean {
-  val dateStr = exam.examDate?.substringBefore(" ") ?: return false
-  val endTimeStr = exam.endTime ?: "23:59"
-  return try {
-    val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-    val examDate = LocalDate.parse(dateStr)
-    val examEndTime =
-        try {
-          LocalTime.parse(endTimeStr)
-        } catch (e: Exception) {
-          LocalTime(23, 59)
-        }
-
-    if (now.date > examDate) true else if (now.date < examDate) false else now.time > examEndTime
-  } catch (e: Exception) {
-    false
-  }
-}

@@ -41,6 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,11 +52,6 @@ import cn.edu.ubaa.model.dto.CgyyReservationSelectionDto
 import cn.edu.ubaa.model.dto.CgyySpaceAvailabilityDto
 import cn.edu.ubaa.model.dto.CgyyTimeSlotDto
 import cn.edu.ubaa.model.dto.CgyyVenueSiteDto
-import kotlin.time.Clock
-import kotlinx.datetime.DayOfWeek
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 
 private val roomColumnWidth = 112.dp
 private val timeSlotColumnWidth = 86.dp
@@ -276,6 +273,16 @@ private fun CgyyReservationTable(
                 else -> Color.Transparent
               }
 
+          // 时段格子的可见文本只有「已选」或空，读屏时无法理解；补一条包含教室、时段与状态的朗读文本
+          val slotStateLabel =
+              when {
+                selected -> "已选"
+                isReservable -> "可预约"
+                else -> "不可预约"
+              }
+          val slotAccessibilityLabel =
+              "${space.spaceName} ${slot.beginTime}-${slot.endTime} $slotStateLabel"
+
           Box(
               modifier =
                   Modifier.width(timeSlotColumnWidth)
@@ -293,7 +300,10 @@ private fun CgyyReservationTable(
                 },
                 enabled = slotState != null && (isReservable || selected),
                 contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier =
+                    Modifier.fillMaxSize().semantics {
+                      contentDescription = slotAccessibilityLabel
+                    },
             ) {
               Text(
                   text = if (selected) "已选" else "",
@@ -388,21 +398,3 @@ private fun campusSortKey(name: String): Int =
       else -> 99
     }
 
-private fun formatCompactDateLabel(date: String): String =
-    if (date.length >= 10) "${date.takeLast(5)} ${dateWeekdaySuffix(date)}" else date
-
-private fun dateWeekdaySuffix(date: String): String {
-  val parsedDate = runCatching { LocalDate.parse(date) }.getOrNull() ?: return ""
-  val weekday =
-      when (parsedDate.dayOfWeek) {
-        DayOfWeek.MONDAY -> "周一"
-        DayOfWeek.TUESDAY -> "周二"
-        DayOfWeek.WEDNESDAY -> "周三"
-        DayOfWeek.THURSDAY -> "周四"
-        DayOfWeek.FRIDAY -> "周五"
-        DayOfWeek.SATURDAY -> "周六"
-        DayOfWeek.SUNDAY -> "周日"
-      }
-  val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
-  return if (date == today) "今天" else weekday
-}

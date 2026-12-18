@@ -57,7 +57,9 @@ fun CgyyLockCodeScreen(viewModel: CgyyViewModel) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      uiState.lockCodeError?.let { CgyyMessageBanner(it) }
+      uiState.lockCodeError?.let {
+        CgyyErrorBanner(message = it, onRetry = viewModel::loadLockCode)
+      }
 
       CgyySectionCard(title = "密码状态") {
         when {

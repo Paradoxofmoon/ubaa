@@ -18,9 +18,6 @@ import androidx.compose.ui.unit.sp
 import cn.edu.ubaa.model.dto.ClassroomInfo
 import cn.edu.ubaa.ui.common.state.Loadable
 import cn.edu.ubaa.ui.icons.LocalAppIcons
-import kotlin.time.Instant
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 
 /**
  * 教室查询功能屏幕。 结合了美观的视觉风格（圆角、配色）与紧凑的布局（一页展示14节课）。
@@ -47,19 +44,15 @@ fun ClassroomQueryScreen(
   LaunchedEffect(Unit) { if (uiState.phase == Loadable.Phase.Idle) viewModel.query() }
 
   if (showDatePicker) {
-    val datePickerState = rememberDatePickerState()
+    val datePickerState =
+        rememberDatePickerState(initialSelectedDateMillis = classroomDateToUtcMillis(date))
     DatePickerDialog(
         onDismissRequest = { showDatePicker = false },
         confirmButton = {
           TextButton(
               onClick = {
                 datePickerState.selectedDateMillis?.let {
-                  viewModel.setDate(
-                      Instant.fromEpochMilliseconds(it)
-                          .toLocalDateTime(TimeZone.UTC)
-                          .date
-                          .toString()
-                  )
+                  viewModel.setDate(classroomUtcMillisToDate(it))
                 }
                 showDatePicker = false
               }
@@ -93,7 +86,7 @@ fun ClassroomQueryScreen(
           shape = RoundedCornerShape(12.dp),
       ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -157,9 +150,20 @@ fun ClassroomQueryScreen(
             }
           }
       uiState.data != null ->
-          if (filteredData.isEmpty())
-              Box(Modifier.fillMaxSize(), Alignment.Center) { Text("未找到匹配教室") }
-          else ClassroomTable(filteredData)
+          Column(Modifier.fillMaxSize()) {
+            // 已有查询结果时刷新/切换条件失败：保留旧结果，同时在顶部提示错误并可重试
+            uiState.error?.let { message ->
+              ClassroomErrorNotice(
+                  message = "查询失败: $message",
+                  onRetry = { viewModel.query() },
+              )
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+              if (filteredData.isEmpty())
+                  Box(Modifier.fillMaxSize(), Alignment.Center) { Text("未找到匹配教室") }
+              else ClassroomTable(filteredData)
+            }
+          }
       uiState.error != null ->
           Box(Modifier.fillMaxSize().padding(16.dp), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -263,6 +267,29 @@ fun ClassroomRow(classroom: ClassroomInfo) {
               .background(if (isFree) Color(0xFF98FB98) else Color.Transparent)
               .border(0.3.dp, MaterialTheme.colorScheme.outlineVariant.copy(0.3f))
       )
+    }
+  }
+}
+
+@Composable
+private fun ClassroomErrorNotice(message: String, onRetry: () -> Unit) {
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+      color = MaterialTheme.colorScheme.errorContainer,
+      contentColor = MaterialTheme.colorScheme.onErrorContainer,
+      shape = RoundedCornerShape(12.dp),
+  ) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+          text = message,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.weight(1f),
+      )
+      TextButton(onClick = onRetry) { Text("重试") }
     }
   }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -76,6 +78,8 @@ fun CgyyReserveFormScreen(
         ) {
           Button(
               onClick = onBackToSelection,
+              // 提交在途时禁止返回：否则提交成功回调仍会把用户带到订单页，返回操作形同虚设
+              enabled = !uiState.isSubmitting,
               modifier = Modifier.weight(1f).height(52.dp),
               contentPadding = PaddingValues(horizontal = 16.dp),
           ) {
@@ -123,6 +127,7 @@ fun CgyyReserveFormScreen(
               label = { Text("联系电话 *") },
               modifier = Modifier.fillMaxWidth(),
               singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
               isError = phoneError,
               supportingText = { if (phoneError) Text("请填写联系电话") },
           )
@@ -149,6 +154,7 @@ fun CgyyReserveFormScreen(
               label = { Text("参与人数 *") },
               modifier = Modifier.fillMaxWidth(),
               singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               isError = joinerNumError,
               supportingText = { if (joinerNumError) Text("参与人数必须大于 0") },
           )

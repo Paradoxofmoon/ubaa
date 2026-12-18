@@ -35,6 +35,7 @@ fun BykcCourseDetailScreen(
     onSignInClick: () -> Unit,
     onSignOutClick: () -> Unit,
     onClearMessage: () -> Unit = {},
+    onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
@@ -68,7 +69,13 @@ fun BykcCourseDetailScreen(
               modifier = Modifier.fillMaxSize().padding(16.dp),
               contentAlignment = Alignment.Center,
           ) {
-            Text(text = "加载失败: $error", color = MaterialTheme.colorScheme.error)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(text = "加载失败: $error", color = MaterialTheme.colorScheme.error)
+              if (onRetry != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(onClick = onRetry) { Text("重试") }
+              }
+            }
           }
         }
         course != null -> {
@@ -168,13 +175,11 @@ fun BykcCourseDetailScreen(
             item {
               DetailCard(title = "时间安排") {
                 course.courseStartDate?.let { startDate ->
-                  course.courseEndDate?.let { endDate ->
-                    DetailItem(
-                        label = "上课时间",
-                        value = formatDateRange(startDate, endDate),
-                        icon = LocalAppIcons.current.Event,
-                    )
-                  }
+                  DetailItem(
+                      label = "上课时间",
+                      value = formatDateRangeOrStart(startDate, course.courseEndDate),
+                      icon = LocalAppIcons.current.Event,
+                  )
                 }
                 resolveSelectTimeDisplay(
                         startDate = course.courseSelectStartDate,
@@ -265,7 +270,7 @@ fun BykcCourseDetailScreen(
                 ?.takeIf { it.isNotBlank() }
                 ?.let { desc ->
                   item {
-                    val parsedDesc = remember(desc) { desc.toPlainText() }
+                    val parsedDesc = remember(desc) { bykcDescriptionToPlainText(desc) }
                     DetailCard(title = "课程简介") {
                       Text(
                           text = parsedDesc,
@@ -463,19 +468,3 @@ fun DetailItem(
   }
 }
 
-private fun String.toPlainText(): String {
-  // Basic HTML-to-text cleanup for BYKC descriptions
-  return this.replace(Regex("(?i)<br\\s*/?>"), "\n")
-      .replace(Regex("(?i)</p>"), "\n\n")
-      .replace(Regex("<[^>]+>"), "")
-      .replace("&nbsp;", " ")
-      .replace("&lt;", "<")
-      .replace("&gt;", ">")
-      .replace("&amp;", "&")
-      .replace("&quot;", "\"")
-      .replace("&#39;", "'")
-      .lines()
-      .joinToString("\n") { it.trimEnd() }
-      .replace(Regex("\n{3,}"), "\n\n")
-      .trim()
-}

@@ -1,6 +1,6 @@
 package cn.edu.ubaa.ui.screens.cgyy
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,10 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -268,11 +269,50 @@ internal fun CgyyEmptyState(title: String, subtitle: String, modifier: Modifier 
   }
 }
 
+/** 行内错误提示：可带重试入口，用于数据保留时的刷新失败/轮询失败。 */
+@Composable
+internal fun CgyyErrorBanner(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+  Surface(
+      modifier = modifier.fillMaxWidth(),
+      color = MaterialTheme.colorScheme.errorContainer,
+      contentColor = MaterialTheme.colorScheme.onErrorContainer,
+      shape = RoundedCornerShape(12.dp),
+  ) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+          imageVector = LocalAppIcons.current.Info,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      Text(
+          text = message,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.weight(1f),
+      )
+      TextButton(onClick = onRetry) { Text("重试") }
+    }
+  }
+}
+
+/** 只用于展示的状态徽标（不可点击、不进焦点）。 */
 @Composable
 internal fun CgyyStatusChip(text: String, color: Color) {
-  AssistChip(
-      onClick = {},
-      label = { Text(text, color = color, fontWeight = FontWeight.Bold) },
-      modifier = Modifier.background(Color.Transparent),
-  )
+  Surface(
+      shape = RoundedCornerShape(8.dp),
+      color = color.copy(alpha = 0.12f),
+      contentColor = color,
+      border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
+  ) {
+    Text(
+        text = text,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+    )
+  }
 }

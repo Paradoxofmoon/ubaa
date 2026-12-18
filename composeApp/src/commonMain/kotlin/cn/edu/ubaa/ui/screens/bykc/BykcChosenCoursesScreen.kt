@@ -45,7 +45,7 @@ fun BykcChosenCoursesScreen(
           }
         }
       }
-      error != null -> {
+      error != null && courses.isEmpty() -> {
         Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(text = "加载失败: $error", color = MaterialTheme.colorScheme.error)
@@ -73,13 +73,23 @@ fun BykcChosenCoursesScreen(
         }
       }
       else -> {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          items(courses) { course ->
-            BykcChosenCourseCard(course = course, onClick = { onCourseClick(course) })
+        Column(modifier = Modifier.fillMaxSize()) {
+          // 已有已选课程时刷新失败：保留列表并在顶部提示错误，避免整页替换
+          error?.let {
+            BykcInlineErrorNotice(
+                message = "加载失败: $it",
+                onRetry = onRefresh,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+          }
+          LazyColumn(
+              modifier = Modifier.fillMaxWidth().weight(1f),
+              contentPadding = PaddingValues(16.dp),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            items(courses) { course ->
+              BykcChosenCourseCard(course = course, onClick = { onCourseClick(course) })
+            }
           }
         }
       }
@@ -142,18 +152,10 @@ fun BykcChosenCourseCard(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           course.subCategory?.let { subCategory ->
-            SuggestionChip(
-                onClick = {},
-                label = {
-                  Text(subCategory.displayName, style = MaterialTheme.typography.labelSmall)
-                },
-            )
+            BykcTag(text = subCategory.displayName)
           }
           if (hasSignPoints) {
-            SuggestionChip(
-                onClick = {},
-                label = { Text("自主签到", style = MaterialTheme.typography.labelSmall) },
-            )
+            BykcTag(text = "自主签到")
           }
         }
       }

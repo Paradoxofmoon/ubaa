@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedAssistChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,7 +64,10 @@ fun JudgeAssignmentDetailScreen(
               modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
               contentAlignment = Alignment.Center,
           ) {
-            Text(text = uiState.detailError!!, color = MaterialTheme.colorScheme.error)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(text = uiState.detailError!!, color = MaterialTheme.colorScheme.error)
+              Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) { Text("重试") }
+            }
           }
       detail == null ->
           Box(
@@ -127,9 +130,9 @@ internal fun JudgeAssignmentDetailDto.judgeDetailInfoSections(): List<JudgeDetai
             title = "提交信息",
             lines =
                 buildList {
-                  add("状态：$submissionStatusText")
-                  add("开始时间：${startTime ?: "未知"}")
-                  add("截止时间：${dueTime ?: "未知"}")
+                  add("状态：${submissionStatusText.ifBlank { "未知" }}")
+                  add("开始时间：${startTime?.takeIf { it.isNotBlank() } ?: "未知"}")
+                  add("截止时间：${dueTime?.takeIf { it.isNotBlank() } ?: "未知"}")
                   if (totalProblems > 0) {
                     add("进度：$submittedCount/$totalProblems")
                   }
@@ -194,7 +197,7 @@ private fun JudgeProblemCard(problem: JudgeProblemDto) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        ElevatedAssistChip(onClick = {}, label = { Text(problem.statusText) })
+        JudgeStatusBadge(text = problem.statusText)
       }
 
       problem.maxScore

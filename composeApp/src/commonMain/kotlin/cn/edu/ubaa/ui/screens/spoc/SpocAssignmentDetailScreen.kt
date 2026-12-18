@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,7 +61,10 @@ fun SpocAssignmentDetailScreen(
               modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
               contentAlignment = Alignment.Center,
           ) {
-            Text(text = uiState.detailError!!, color = MaterialTheme.colorScheme.error)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(text = uiState.detailError!!, color = MaterialTheme.colorScheme.error)
+              Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) { Text("重试") }
+            }
           }
       detail == null ->
           Box(
@@ -110,9 +114,9 @@ fun SpocAssignmentDetailScreen(
                 title = "提交信息",
                 lines =
                     buildList {
-                      add("状态：${detail.submissionStatusText}")
-                      add("开始时间：${detail.startTime ?: "未知"}")
-                      add("截止时间：${detail.dueTime ?: "未知"}")
+                      add("状态：${detail.submissionStatusText.ifBlank { "未知" }}")
+                      add("开始时间：${detail.startTime?.takeIf { it.isNotBlank() } ?: "未知"}")
+                      add("截止时间：${detail.dueTime?.takeIf { it.isNotBlank() } ?: "未知"}")
                       detail.score?.takeIf { it.isNotBlank() }?.let { add("分值：$it") }
                       detail.submittedAt?.takeIf { it.isNotBlank() }?.let { add("提交时间：$it") }
                     },
@@ -120,7 +124,10 @@ fun SpocAssignmentDetailScreen(
 
             DetailInfoCard(
                 title = "作业内容",
-                lines = listOf(detail.contentPlainText ?: "暂无作业说明"),
+                lines =
+                    listOf(
+                        detail.contentPlainText?.takeIf { it.isNotBlank() } ?: "暂无作业说明"
+                    ),
             )
           }
     }

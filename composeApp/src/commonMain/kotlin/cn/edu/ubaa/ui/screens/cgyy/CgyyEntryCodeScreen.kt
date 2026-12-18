@@ -224,6 +224,17 @@ private fun EntryCodeBody(
       )
     }
 
+    // 已有旧码时刷新失败：旧码（可能已过期）仍展示，但必须把错误说清楚，不能让用户以为还能扫
+    uiState.error?.let { error ->
+      Spacer(Modifier.height(8.dp))
+      Text(
+          text = error,
+          style = MaterialTheme.typography.bodySmall,
+          color = if (dynamic) Color.White else MaterialTheme.colorScheme.error,
+          textAlign = TextAlign.Center,
+      )
+    }
+
     Spacer(Modifier.height(8.dp))
     Button(onClick = viewModel::load) { Text("手动刷新") }
   }

@@ -1,15 +1,19 @@
 package cn.edu.ubaa.ui.screens.evaluation
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.model.evaluation.EvaluationCourse
@@ -50,7 +54,7 @@ fun EvaluationScreen(viewModel: EvaluationViewModel) {
         //         modifier = Modifier.padding(bottom = 8.dp)
         // )
         Text(
-            text = "勾选需要自动评教的课程,默认全选。",
+            text = "勾选需要自动评教的课程，默认全选。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 16.dp),
@@ -86,14 +90,23 @@ fun EvaluationScreen(viewModel: EvaluationViewModel) {
             }
           }
         } else {
-          // 课程列表
-          LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(uiState.courses) { (course, isSelected) ->
-              EvaluationCourseItem(
-                  course = course,
-                  isSelected = isSelected,
-                  onToggle = { viewModel.toggleCourseSelection(course) },
+          // 课程列表；已有列表时如果刷新失败，保留列表并在顶部提示，而不是静默吞掉错误
+          Column(modifier = Modifier.fillMaxSize()) {
+            uiState.error?.let { message ->
+              EvaluationErrorNotice(
+                  message = message,
+                  onRetry = { viewModel.loadPendingCourses() },
               )
+              Spacer(Modifier.height(8.dp))
+            }
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+              items(uiState.courses) { (course, isSelected) ->
+                EvaluationCourseItem(
+                    course = course,
+                    isSelected = isSelected,
+                    onToggle = { viewModel.toggleCourseSelection(course) },
+                )
+              }
             }
           }
         }
@@ -102,7 +115,14 @@ fun EvaluationScreen(viewModel: EvaluationViewModel) {
       // 提交中遮罩与进度条
       if (uiState.isSubmitting) {
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier.fillMaxSize()
+                    // 遮罩需要消费点击事件，否则提交过程中仍能点到底下的课程/按钮
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
             color = Color.Black.copy(alpha = 0.5f), // 加深背景遮罩以便更清晰地显示进度
         ) {
           Column(
@@ -201,7 +221,17 @@ fun EvaluationCourseItem(course: EvaluationCourse, isSelected: Boolean, onToggle
           Modifier.fillMaxWidth()
               .padding(vertical = 4.dp)
               .alpha(if (isEvaluated) 0.6f else 1f)
-              .then(if (!isEvaluated) Modifier.clickable { onToggle() } else Modifier),
+              .then(
+                  if (!isEvaluated) {
+                    Modifier.toggleable(
+                        value = isSelected,
+                        role = Role.Checkbox,
+                        onValueChange = { onToggle() },
+                    )
+                  } else {
+                    Modifier
+                  }
+              ),
       colors =
           CardDefaults.cardColors(
               containerColor =
@@ -222,8 +252,8 @@ fun EvaluationCourseItem(course: EvaluationCourse, isSelected: Boolean, onToggle
             modifier = Modifier.size(24.dp),
         )
       } else {
-        // 未评教：显示可选复选框
-        Checkbox(checked = isSelected, onCheckedChange = { onToggle() })
+        // 未评教：显示可选复选框（点击整行由外层 toggleable 处理，避免无障碍下重复的点击目标）
+        Checkbox(checked = isSelected, onCheckedChange = null)
       }
       Spacer(Modifier.width(12.dp))
       Column(modifier = Modifier.weight(1f)) {
@@ -246,6 +276,30 @@ fun EvaluationCourseItem(course: EvaluationCourse, isSelected: Boolean, onToggle
       if (isEvaluated) {
         Text("已评教", style = MaterialTheme.typography.labelSmall, color = Color(0xFF4CAF50))
       }
+    }
+  }
+}
+
+/** 行内错误提示：已有课程列表时用于提示刷新失败，避免错误被静默吞掉。 */
+@Composable
+private fun EvaluationErrorNotice(message: String, onRetry: () -> Unit) {
+  Surface(
+      modifier = Modifier.fillMaxWidth(),
+      color = MaterialTheme.colorScheme.errorContainer,
+      contentColor = MaterialTheme.colorScheme.onErrorContainer,
+      shape = RoundedCornerShape(12.dp),
+  ) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+          text = message,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.weight(1f),
+      )
+      TextButton(onClick = onRetry) { Text("重试") }
     }
   }
 }

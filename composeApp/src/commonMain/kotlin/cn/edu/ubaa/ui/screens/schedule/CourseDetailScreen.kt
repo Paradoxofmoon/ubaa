@@ -11,6 +11,9 @@ import cn.edu.ubaa.model.dto.CourseClass
 
 @Composable
 fun CourseDetailScreen(course: CourseClass, modifier: Modifier = Modifier) {
+  val hasDetailInfo =
+      course.weeksAndTeachers?.isNotBlank() == true || course.teachingTarget?.isNotBlank() == true
+
   LazyColumn(
       modifier = modifier.fillMaxSize().padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -50,45 +53,35 @@ fun CourseDetailScreen(course: CourseClass, modifier: Modifier = Modifier) {
               fontWeight = FontWeight.Bold,
           )
 
-          course.courseSerialNo?.let { serialNo -> CourseInfoRow("课程序号", serialNo) }
+          course.courseSerialNo?.takeIf { it.isNotBlank() }?.let { serialNo ->
+            CourseInfoRow("课程序号", serialNo)
+          }
 
-          course.credit?.let { credit -> CourseInfoRow("学分", credit) }
+          course.credit?.takeIf { it.isNotBlank() }?.let { credit -> CourseInfoRow("学分", credit) }
 
-          course.placeName?.let { place -> CourseInfoRow("上课地点", place) }
+          course.placeName?.takeIf { it.isNotBlank() }?.let { place ->
+            CourseInfoRow("上课地点", place)
+          }
 
-          if (course.beginTime != null && course.endTime != null) {
+          if (!course.beginTime.isNullOrBlank() && !course.endTime.isNullOrBlank()) {
             CourseInfoRow("上课时间", "${course.beginTime} - ${course.endTime}")
           }
 
-          if (course.beginSection != null && course.endSection != null) {
-            val sectionText =
-                if (course.beginSection == course.endSection) {
-                  "第${course.beginSection}节"
-                } else {
-                  "第${course.beginSection}-${course.endSection}节"
-                }
-            CourseInfoRow("节次", sectionText)
+          val beginSection = course.beginSection
+          val endSection = course.endSection
+          if (beginSection != null && endSection != null) {
+            CourseInfoRow("节次", courseSectionRangeLabel(beginSection, endSection))
           }
 
           course.dayOfWeek?.let { dayOfWeek ->
-            val dayName =
-                when (dayOfWeek) {
-                  1 -> "周一"
-                  2 -> "周二"
-                  3 -> "周三"
-                  4 -> "周四"
-                  5 -> "周五"
-                  6 -> "周六"
-                  7 -> "周日"
-                  else -> "未知"
-                }
-            CourseInfoRow("星期", dayName)
+            CourseInfoRow("星期", courseDayOfWeekLabel(dayOfWeek))
           }
         }
       }
     }
 
-    if (course.credit != null) {
+    // 详细信息只由周次/教师、教学对象决定，不能因为缺学分就把这两项一起隐藏
+    if (hasDetailInfo) {
       item {
         Card(modifier = Modifier.fillMaxWidth()) {
           Column(
@@ -101,11 +94,13 @@ fun CourseDetailScreen(course: CourseClass, modifier: Modifier = Modifier) {
                 fontWeight = FontWeight.Bold,
             )
 
-            course.weeksAndTeachers?.let { weeksAndTeachers ->
+            course.weeksAndTeachers?.takeIf { it.isNotBlank() }?.let { weeksAndTeachers ->
               CourseInfoRow("周次/教师", weeksAndTeachers)
             }
 
-            course.teachingTarget?.let { teachingTarget -> CourseInfoRow("教学对象", teachingTarget) }
+            course.teachingTarget?.takeIf { it.isNotBlank() }?.let { teachingTarget ->
+              CourseInfoRow("教学对象", teachingTarget)
+            }
           }
         }
       }

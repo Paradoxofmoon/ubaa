@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -24,7 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -70,40 +73,74 @@ fun LibBookBookingsScreen(viewModel: LibBookViewModel) {
                 modifier = Modifier.fillMaxSize(),
             )
         else ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text(
-                      "预约记录",
-                      style = MaterialTheme.typography.titleMedium,
-                      fontWeight = FontWeight.Bold,
-                  )
-                  IconButton(onClick = { viewModel.loadBookings() }) {
-                    Icon(LocalAppIcons.current.Refresh, contentDescription = "刷新")
+            Column(modifier = Modifier.fillMaxSize()) {
+              // 已有预约记录时刷新失败：保留旧列表并在顶部提示，错误不能被静默吞掉
+              uiState.bookings.error?.let { message ->
+                LibBookErrorNotice(message = message, onRetry = viewModel::loadBookings)
+              }
+              LazyColumn(
+                  modifier = Modifier.fillMaxWidth().weight(1f),
+                  contentPadding = PaddingValues(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                item {
+                  Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                        "预约记录",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    IconButton(onClick = { viewModel.loadBookings() }) {
+                      Icon(LocalAppIcons.current.Refresh, contentDescription = "刷新")
+                    }
                   }
                 }
-              }
-              if (uiState.bookings.data?.bookings.isNullOrEmpty()) {
-                item { Text("当前暂无图书馆座位预约", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-              } else {
-                items(uiState.bookings.data?.bookings.orEmpty()) { booking ->
-                  LibBookBookingCard(
-                      booking = booking,
-                      isCanceling = uiState.cancelingBookingId == booking.id,
-                      onCancel = { viewModel.cancelBooking(booking.id) },
-                  )
+                if (uiState.bookings.data?.bookings.isNullOrEmpty()) {
+                  item {
+                    Text(
+                        "当前暂无图书馆座位预约",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                } else {
+                  items(uiState.bookings.data?.bookings.orEmpty()) { booking ->
+                    LibBookBookingCard(
+                        booking = booking,
+                        isCanceling = uiState.cancelingBookingId == booking.id,
+                        onCancel = { viewModel.cancelBooking(booking.id) },
+                    )
+                  }
                 }
               }
             }
       }
+    }
+  }
+}
+
+@Composable
+private fun LibBookErrorNotice(message: String, onRetry: () -> Unit) {
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+      color = MaterialTheme.colorScheme.errorContainer,
+      contentColor = MaterialTheme.colorScheme.onErrorContainer,
+      shape = RoundedCornerShape(12.dp),
+  ) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+          text = message,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.weight(1f),
+      )
+      TextButton(onClick = onRetry) { Text("重试") }
     }
   }
 }

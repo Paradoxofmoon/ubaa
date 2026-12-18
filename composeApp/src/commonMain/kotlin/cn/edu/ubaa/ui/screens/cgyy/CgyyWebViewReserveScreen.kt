@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -12,6 +13,7 @@ import cn.edu.ubaa.api.feature.SportVenueApi
 import cn.edu.ubaa.api.local.buildBuaaEduCnDomainCookies
 import cn.edu.ubaa.ui.common.components.WebViewContainer
 import cn.edu.ubaa.ui.component.InAppWebView
+import kotlinx.coroutines.CancellationException
 
 /** cgyy 移动预约页按 UA 区分版本；用移动 Chrome UA 让 SPA 走移动端渲染（否则 WebView 空白）。 */
 private const val mobileChromeUserAgent =
@@ -61,14 +63,23 @@ fun CgyyWebViewReserveScreen(
   val reserveUrl = "https://cgyy.buaa.edu.cn/venue/mobileReservation"
   var preparing by remember { mutableStateOf(true) }
   var error by remember { mutableStateOf<String?>(null) }
+  var attempt by remember { mutableIntStateOf(0) }
 
   // 先确保 cgyy 体育会话建立（登录会种 sso_buaa_token 等 cookie），再注入 WebView。
   var ssoCookies by remember { mutableStateOf(buildBuaaEduCnDomainCookies()) }
 
-  LaunchedEffect(Unit) {
-    runCatching { SportVenueApi().getVenueSites() }
-        .onSuccess { ssoCookies = buildBuaaEduCnDomainCookies() }
-        .onFailure { error = "预登录场馆系统失败：${it.message ?: "未知错误"}" }
+  LaunchedEffect(attempt) {
+    preparing = true
+    error = null
+    try {
+      SportVenueApi().getVenueSites()
+      ssoCookies = buildBuaaEduCnDomainCookies()
+    } catch (cancel: CancellationException) {
+      // 页面离开/重试导致的取消必须原样抛出，不能当成预登录失败处理
+      throw cancel
+    } catch (t: Throwable) {
+      error = "预登录场馆系统失败：${t.message ?: "未知错误"}"
+    }
     preparing = false
   }
 
@@ -78,6 +89,9 @@ fun CgyyWebViewReserveScreen(
       modifier = modifier,
       isLoading = preparing,
       error = error,
+      onRetry = {
+        if (!preparing) attempt++
+      },
   ) {
     InAppWebView(
         url = reserveUrl,

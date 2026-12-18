@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.pullrefresh.PullRefreshIndicator
 import androidx.compose.material.pullrefresh.pullRefresh
@@ -25,12 +26,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedAssistChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -116,29 +117,49 @@ fun JudgeAssignmentsScreen(
               }
             }
         groupedAssignments.isEmpty() ->
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-              Text("暂无符合条件的希冀作业")
+            Column(modifier = Modifier.fillMaxSize()) {
+              // 刷新失败但保留旧数据时，错误不能静默吞掉
+              uiState.assignments.error?.let { message ->
+                JudgeErrorNotice(
+                    message = message,
+                    onRetry = { viewModel.loadAssignments(refresh = true) },
+                )
+              }
+              Box(
+                  modifier = Modifier.fillMaxWidth().weight(1f),
+                  contentAlignment = Alignment.Center,
+              ) {
+                Text("暂无符合条件的希冀作业")
+              }
             }
         else ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              groupedAssignments.forEach { (courseName, assignments) ->
-                item {
-                  Text(
-                      text = courseName,
-                      style = MaterialTheme.typography.titleMedium,
-                      fontWeight = FontWeight.SemiBold,
-                  )
-                }
+            Column(modifier = Modifier.fillMaxSize()) {
+              uiState.assignments.error?.let { message ->
+                JudgeErrorNotice(
+                    message = message,
+                    onRetry = { viewModel.loadAssignments(refresh = true) },
+                )
+              }
+              LazyColumn(
+                  modifier = Modifier.fillMaxWidth().weight(1f),
+                  contentPadding = PaddingValues(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                groupedAssignments.forEach { (courseName, assignments) ->
+                  item {
+                    Text(
+                        text = courseName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                  }
 
-                items(assignments) { assignment ->
-                  JudgeAssignmentCard(
-                      assignment = assignment,
-                      onClick = { onAssignmentClick(assignment) },
-                  )
+                  items(assignments) { assignment ->
+                    JudgeAssignmentCard(
+                        assignment = assignment,
+                        onClick = { onAssignmentClick(assignment) },
+                    )
+                  }
                 }
               }
             }
@@ -152,6 +173,29 @@ fun JudgeAssignmentsScreen(
           contentColor = MaterialTheme.colorScheme.primary,
           scale = true,
       )
+    }
+  }
+}
+
+@Composable
+private fun JudgeErrorNotice(message: String, onRetry: () -> Unit) {
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+      color = MaterialTheme.colorScheme.errorContainer,
+      contentColor = MaterialTheme.colorScheme.onErrorContainer,
+      shape = RoundedCornerShape(12.dp),
+  ) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+          text = message,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.weight(1f),
+      )
+      TextButton(onClick = onRetry) { Text("重试") }
     }
   }
 }
@@ -217,10 +261,7 @@ private fun JudgeAssignmentCard(
             modifier = Modifier.weight(1f),
         )
         if (assignment.shouldShowJudgeSummaryStatus()) {
-          ElevatedAssistChip(
-              onClick = onClick,
-              label = { Text(assignment.submissionStatusText) },
-          )
+          JudgeStatusBadge(text = assignment.submissionStatusText)
         }
       }
 
