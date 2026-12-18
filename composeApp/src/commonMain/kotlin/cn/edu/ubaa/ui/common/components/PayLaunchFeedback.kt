@@ -36,7 +36,7 @@ fun classifyPayDiagnostic(message: String): PayLaunchPhase? =
       else -> null
     }
 
-/** 眼中的支付 App 名称。 */
+/** 渠道对应的支付 App 名称（wx / ali）。 */
 fun payAppName(channel: String?): String = if (channel == "ali") "支付宝" else "微信"
 
 /** 阶段 → 提示条内容。 */
@@ -53,7 +53,9 @@ fun payLaunchNotice(phase: PayLaunchPhase, channel: String?): PayNotice? {
 /**
  * 弹窗形态的支付唤起反馈，供没有合适内联位置放提示条的页面（场馆预约、抢场）复用。
  *
- * 只在「已唤起」和「失败」两个阶段弹：这两态才需要用户决策。其中「已唤起」给的是 **重放同一笔订单 scheme** 的「没反应？再试一次」，不会重新下单。
+ * 只在「已唤起」和「失败」两个阶段弹：这两态才需要用户决策。主按钮文案与动作由 [PayLaunchState.notice] 决定：
+ * 捕获到 scheme 时（含自动重拉达到上限后的 Failed）给的是 **重放同一笔订单 scheme** 的「再试一次」，不会重新下单；
+ * 没有 scheme 可重放时才是「知道了」。
  */
 @Composable
 fun PayLaunchNoticeDialog(
@@ -68,9 +70,7 @@ fun PayLaunchNoticeDialog(
       title = { Text(if (pay.phase == PayLaunchPhase.Launched) "支付已发起" else "支付未打开") },
       text = { Text(notice.text) },
       confirmButton = {
-        TextButton(
-            onClick = { if (pay.phase == PayLaunchPhase.Launched) pay.retry() else onDismiss() }
-        ) {
+        TextButton(onClick = { if (pay.canRetry) pay.retry() else onDismiss() }) {
           Text(notice.actionLabel ?: "确定")
         }
       },

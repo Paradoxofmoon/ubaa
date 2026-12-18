@@ -114,6 +114,7 @@ fun SportGrabScreen(
           onLoginRequired = pay::onLoginRequired,
           // 只清 WebView；pay 状态留到用户确认结果，否则「再试一次」失效
           onConsumed = viewModel::clearVenuePay,
+          onTimeout = pay::onTimeout,
       )
     }
     // 支付唤起反馈：首次唤起可能只打开微信不进支付页，这里可重放同一笔订单的 scheme

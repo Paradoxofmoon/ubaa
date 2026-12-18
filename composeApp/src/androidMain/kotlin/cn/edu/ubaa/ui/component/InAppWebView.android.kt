@@ -252,7 +252,11 @@ actual fun InAppWebView(
                     val handled = onSchemeUrl?.invoke(target) ?: false
                     if (!handled) {
                       platformLog("PAY", "shouldOverrideUrlLoading scheme: ${target.take(160)}")
-                      launchScheme(context, target, onSchemeLaunchStalled, onSchemeLaunched)
+                      val started =
+                          launchScheme(context, target, onSchemeLaunchStalled, onSchemeLaunched)
+                      // 设备上没有任何应用能处理该 scheme：首轮就失败，同样交给上层走
+                      // 「自动重拉/上限失败」路径，避免界面一直停在「已唤起」。
+                      if (!started) onSchemeLaunchStalled?.invoke()
                     }
                     return true
                   }
@@ -281,6 +285,15 @@ actual fun InAppWebView(
         }
       },
       modifier = modifier,
+      // 离开组合（收银台被清理 / 自动重拉重建 WebView）时销毁旧 WebView：
+      // 否则页面 JS 定时器与 scheme 回调会继续在后台跑，既泄漏内存又可能重复唤起支付 App。
+      onRelease = { view ->
+        runCatching {
+          view.stopLoading()
+          view.removeAllViews()
+          view.destroy()
+        }
+      },
       update = { view ->
         // 关键：仅当目标加载内容变化时才重新加载，避免 Compose 重组（如 onPageError 更新的错误横幅、
         // 父级状态变化）导致 WebView 反复重载整个页面——这会中断 SPA 渲染，表现为主框架"闪标题后空白"。

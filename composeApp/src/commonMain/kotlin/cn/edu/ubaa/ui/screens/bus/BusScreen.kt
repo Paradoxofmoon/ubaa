@@ -44,7 +44,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.local.decodeCgyyCaptchaImage
 import cn.edu.ubaa.ui.common.components.InlineNotice
-import cn.edu.ubaa.ui.common.components.PayLaunchPhase
 import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
@@ -74,6 +73,7 @@ fun BusScreen(
         onLoginRequired = pay::onLoginRequired,
         // 只清 WebView；pay 状态留到用户确认结果，否则「再试一次」失效
         onConsumed = viewModel::clearPendingPay,
+        onTimeout = pay::onTimeout,
     )
   }
   LaunchedEffect(uiState.pendingCashierUrl, uiState.payMessage) {
@@ -206,7 +206,7 @@ fun BusScreen(
             text = notice.text,
             actionLabel = notice.actionLabel,
             onAction = {
-              if (pay.phase == PayLaunchPhase.Launched) {
+              if (pay.canRetry) {
                 pay.retry()
               } else {
                 pay.reset()

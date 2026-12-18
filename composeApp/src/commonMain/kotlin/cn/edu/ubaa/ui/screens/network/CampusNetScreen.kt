@@ -41,7 +41,6 @@ import cn.edu.ubaa.ui.common.components.InfoRow
 import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.NoticeKind
 import cn.edu.ubaa.ui.common.components.PageSection
-import cn.edu.ubaa.ui.common.components.PayLaunchPhase
 import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import coil3.compose.AsyncImage
@@ -90,6 +89,7 @@ fun CampusNetScreen(
           // 只清 WebView；pay 状态要留到用户确认支付结果，否则「再试一次」会随状态丢失而失效
           onClearPendingPay()
         },
+        onTimeout = pay::onTimeout,
     )
   }
   if (uiState.payChannelPending) {
@@ -194,7 +194,7 @@ fun CampusNetScreen(
               text = notice.text,
               actionLabel = notice.actionLabel,
               onAction = {
-                if (pay.phase == PayLaunchPhase.Launched) {
+                if (pay.canRetry) {
                   pay.retry()
                 } else {
                   pay.reset()

@@ -21,7 +21,6 @@ import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.LoadingBlock
 import cn.edu.ubaa.ui.common.components.NoticeKind
 import cn.edu.ubaa.ui.common.components.PageSection
-import cn.edu.ubaa.ui.common.components.PayLaunchPhase
 import cn.edu.ubaa.ui.common.components.PayLaunchState
 import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.common.util.formatMoney
@@ -77,6 +76,7 @@ fun ElectricityScreen(
           // 只清 WebView；支付状态留到用户确认结果，否则提示条消失、无法重放同一笔订单
           onClearPendingPay()
         },
+        onTimeout = pay::onTimeout,
     )
   }
 
@@ -164,7 +164,7 @@ private fun PayStatusTray(pay: PayLaunchState, channel: String?, onDismiss: () -
           kind = notice.kind,
           text = notice.text,
           actionLabel = notice.actionLabel,
-          onAction = { if (pay.phase == PayLaunchPhase.Launched) pay.retry() else onDismiss() },
+          onAction = { if (pay.canRetry) pay.retry() else onDismiss() },
       )
     }
   }

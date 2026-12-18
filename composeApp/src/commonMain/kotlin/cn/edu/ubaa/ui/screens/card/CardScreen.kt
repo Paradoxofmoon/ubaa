@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.feature.CardPayWay
 import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.ui.common.components.InlineNotice
-import cn.edu.ubaa.ui.common.components.PayLaunchPhase
 import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.common.util.formatMoney
 import cn.edu.ubaa.ui.common.util.rememberPayOpener
@@ -65,6 +64,7 @@ fun CardScreen(
           // 只清 WebView；支付状态留到用户确认结果，否则提示条消失、无法重放同一笔订单
           onClearPendingPay()
         },
+        onTimeout = pay::onTimeout,
     )
   }
 
@@ -200,9 +200,8 @@ fun CardScreen(
             kind = notice.kind,
             text = notice.text,
             actionLabel = notice.actionLabel,
-            detail = if (pay.phase == PayLaunchPhase.Launched) pay.lastScheme?.take(60) else null,
             onAction = {
-              if (pay.phase == PayLaunchPhase.Launched) {
+              if (pay.canRetry) {
                 pay.retry()
               } else {
                 pay.reset()

@@ -103,7 +103,7 @@ enum class NoticeKind {
 /**
  * 行内提示：替代「直接甩一行红字」。可带一个操作按钮（重试/取消/去登录）。
  *
- * @param detail 可折叠的技术细节，只在用户点「详情」时展示（默认不打扰）。
+ * @param detail 附加的补充说明，会直接显示在正文下方（不要放支付 scheme、URL 这类技术诊断信息，那些只进日志）。
  */
 @Composable
 fun InlineNotice(

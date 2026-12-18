@@ -26,7 +26,8 @@ import cn.edu.ubaa.api.network.platformLog
  * @param onDiagnose 诊断回调(JS 通过 console.error 'PAYDEBUG' 上报进度)。
  * @param onSchemeTriggered 捕获到支付 scheme 时回调（原始 URL），供上层做「没反应？再试一次」。
  * @param onLoginRequired 收银台落到校园支付登录页时回调（此时不可能唤起支付 App）。
- * @param onConsumed 自动点击流程结束后清理回调。
+ * @param onConsumed 本轮等待结束后的清理回调（确认拉起 / 重拉到上限 / 兜底超时都会触发；只清 WebView，不清支付状态）。
+ * @param onTimeout 兜底超时、等不到结果时回调；由上层决定是否把「正在拉起」降级为失败（已唤起则不动）。
  * @param maxAutoReloads 支付 App 没起来时，自动重新加载收银台并再点一次的最大次数。
  */
 @Composable
@@ -38,6 +39,7 @@ fun SchemeTriggerWebView(
     onSchemeTriggered: (String) -> Unit = {},
     onLoginRequired: () -> Unit = {},
     onConsumed: () -> Unit = {},
+    onTimeout: () -> Unit = {},
     consumeDelayMs: Long = 4500,
     maxAutoReloads: Int = 2,
 ) {
@@ -45,47 +47,80 @@ fun SchemeTriggerWebView(
   // 每次自动重拉都通过 key 重建 WebView → 重新加载同一个收银台 URL（同一笔订单，不会开新单）
   var reloadCount by remember(cashierUrl) { mutableStateOf(0) }
   var launched by remember(cashierUrl) { mutableStateOf(false) }
+  // 本轮是否已收尾（确认拉起 / 重拉到上限 / 兜底超时）。收尾后，已移除 WebView 上挂着的 1.2s
+  // 焦点检查仍可能迟到回调；不拦住会把状态从「失败」写回「正在重拉」甚至「已唤起」。
+  var finished by remember(cashierUrl) { mutableStateOf(false) }
 
   // 支付 App 已确认拉起（宿主失焦）：立刻结束等待，避免收银台被重复点击
-  LaunchedEffect(launched) { if (launched) onConsumed() }
-  // 兜底超时：覆盖「最多 maxAutoReloads 次重拉」的耗时
+  LaunchedEffect(launched) {
+    if (launched && !finished) {
+      finished = true
+      onConsumed()
+    }
+  }
+  // 兜底超时：覆盖「最多 maxAutoReloads 次重拉」的耗时。等不到任何结果时也要收尾，
+  // 否则状态会永远停在「正在拉起」；由 onTimeout 决定是否降级为失败（用户已手动重试则不动）。
   LaunchedEffect(cashierUrl) {
     kotlinx.coroutines.delay(consumeDelayMs + maxAutoReloads * AUTO_RELOAD_WINDOW_MS)
-    if (!launched) onConsumed()
+    if (!finished) {
+      finished = true
+      platformLog("PAY", "等待支付拉起超时，结束本轮收银台")
+      onTimeout()
+      onConsumed()
+    }
   }
 
   key(reloadCount) {
+    // 每次重拉（新的 WebView）只认第一次 scheme：一次点击可能命中多个元素、触发多次 scheme 导航，
+    // 若每次导航都排一个 1.2s 检查，一次重拉会被误算成多次、过早耗尽自动重试次数。
+    var attemptLaunched by remember { mutableStateOf(false) }
     InAppWebView(
         url = cashierUrl,
         modifier = modifier,
         cookies = buildCcpayCookieHeader().split("; ").filter { it.trim().isNotEmpty() },
         injectJsOnLoad = js,
         onSchemeUrl = { target ->
-          platformLog("PAY", "唤起scheme: ${target.take(200)}")
-          onDiagnose("唤起支付scheme: ${target.take(160)}")
-          onSchemeTriggered(target)
-          false
+          // 已收尾或本轮已拉起过：不再重复唤起（返回 true = 已消费，避免 native 侧再发一次 Intent）
+          if (finished || attemptLaunched) {
+            true
+          } else {
+            attemptLaunched = true
+            platformLog("PAY", "唤起scheme: ${target.take(200)}")
+            onDiagnose("唤起支付scheme: ${target.take(160)}")
+            onSchemeTriggered(target)
+            false
+          }
         },
         onSchemeLaunchStalled = {
-          if (reloadCount < maxAutoReloads) {
-            reloadCount++
-            platformLog("PAY", "支付未打开，自动重拉收银台第 $reloadCount 次")
-            onDiagnose("自动重新加载收银台（第 $reloadCount 次）")
-          } else {
-            platformLog("PAY", "自动重拉已达上限 $maxAutoReloads 次")
-            onDiagnose("自动重试已达上限，请手动点「再试一次」")
+          if (!finished) {
+            if (reloadCount < maxAutoReloads) {
+              reloadCount++
+              platformLog("PAY", "支付未打开，自动重拉收银台第 $reloadCount 次")
+              onDiagnose("自动重新加载收银台（第 $reloadCount 次）")
+            } else {
+              // 重拉次数用尽：进入失败态，但已捕获的 scheme 保留给上层「再试一次」（重放同一笔订单）；
+              // 并立刻清掉收银台 WebView，避免页面继续自动点击或再次触发 scheme。
+              platformLog("PAY", "自动重拉已达上限 $maxAutoReloads 次")
+              finished = true
+              onDiagnose("自动重试已达上限，可点「再试一次」重放同一笔订单")
+              onConsumed()
+            }
           }
         },
-        onSchemeLaunched = { launched = true },
+        onSchemeLaunched = { if (!finished) launched = true },
         onPageError = { msg ->
-          // 只上报关键诊断：PAYDEBUG 自动点击结果、页面开始加载(含实际 URL)、主框架加载失败
-          if (msg.contains("PAYDEBUG") || msg.contains("页面开始加载") || msg.contains("页面加载失败")) {
-            platformLog("PAY", msg.take(200))
-            onDiagnose(msg.take(160))
-          }
-          // 收银台落到 cc-pay 登录页 = 校园支付 SSO 会话不可用，必然唤不起支付 App
-          if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
-            onLoginRequired()
+          if (!finished) {
+            // 只上报关键诊断：PAYDEBUG 自动点击结果、页面开始加载(含实际 URL)、主框架加载失败
+            if (msg.contains("PAYDEBUG") ||
+                msg.contains("页面开始加载") ||
+                msg.contains("页面加载失败")) {
+              platformLog("PAY", msg.take(200))
+              onDiagnose(msg.take(160))
+            }
+            // 收银台落到 cc-pay 登录页 = 校园支付 SSO 会话不可用，必然唤不起支付 App
+            if (msg.contains("pass.cc-pay.cn/login") || msg.contains("pass.cc-pay.cn/signIn")) {
+              onLoginRequired()
+            }
           }
         },
     )

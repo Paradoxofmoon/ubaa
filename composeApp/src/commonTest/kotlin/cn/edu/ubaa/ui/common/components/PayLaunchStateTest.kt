@@ -113,4 +113,57 @@ class PayLaunchStateTest {
     assertNull(state.lastScheme)
     assertNull(state.notice("wx"))
   }
+
+  @Test
+  fun `兜底超时只把正在拉起降级为失败`() {
+    state.start()
+    state.onTimeout()
+
+    assertEquals(PayLaunchPhase.Failed, state.phase)
+    assertFalse(state.canRetry, "没捕获到 scheme 时没有可重放的订单")
+
+    // 已唤起后超时不能把状态改回失败（用户可能正在支付 App 里操作）
+    val launched = PayLaunchState { true }
+    launched.start()
+    launched.onSchemeTriggered("weixin://wap/pay?prepayid%3Dabc")
+    launched.onTimeout()
+    assertEquals(PayLaunchPhase.Launched, launched.phase)
+  }
+
+  @Test
+  fun `自动重拉达上限进入失败态但仍保留再试一次`() {
+    state.start()
+    state.onSchemeTriggered("weixin://wap/pay?prepayid%3Dabc")
+    state.onDiagnose("自动重试已达上限，可点「再试一次」重放同一笔订单")
+
+    assertEquals(PayLaunchPhase.Failed, state.phase)
+    assertTrue(state.canRetry)
+    val notice = state.notice("wx")!!
+    assertEquals(NoticeKind.Error, notice.kind)
+    assertEquals("再试一次", notice.actionLabel)
+    assertTrue(notice.text.contains("再试一次"))
+
+    state.retry()
+    assertEquals(listOf("weixin://wap/pay?prepayid%3Dabc"), opened, "重试仍复用同一笔订单")
+  }
+
+  @Test
+  fun `收银台落登录页后不可重试`() {
+    state.start()
+    state.onSchemeTriggered("weixin://wap/pay?prepayid%3Dabc")
+    state.onLoginRequired()
+
+    assertFalse(state.canRetry)
+    assertEquals("知道了", state.notice("wx")?.actionLabel)
+  }
+
+  @Test
+  fun `没有 scheme 的失败只给知道了`() {
+    state.start()
+    state.onDiagnose("页面加载失败: -2 tcp")
+
+    assertEquals(PayLaunchPhase.Failed, state.phase)
+    assertFalse(state.canRetry)
+    assertEquals("知道了", state.notice("wx")?.actionLabel)
+  }
 }
