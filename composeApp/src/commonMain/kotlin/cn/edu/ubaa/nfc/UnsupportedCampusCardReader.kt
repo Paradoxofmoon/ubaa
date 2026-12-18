@@ -1,7 +1,10 @@
 package cn.edu.ubaa.nfc
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 
 /**
  * 非 Android 平台的共用占位读卡器。
@@ -21,6 +24,9 @@ internal class UnsupportedCampusCardReader : CampusCardReader {
 
 @Composable
 internal fun rememberUnsupportedReader(onStatus: (NfcStatus) -> Unit): CampusCardReader {
-  onStatus(NfcStatus.Unsupported)
-  return remember { UnsupportedCampusCardReader() }
+  val currentOnStatus by rememberUpdatedState(onStatus)
+  val reader = remember { UnsupportedCampusCardReader() }
+  // 不能在 composition 期间直接写状态（会触发「在组合中修改状态」的重组问题），放进副作用。
+  LaunchedEffect(Unit) { currentOnStatus(NfcStatus.Unsupported) }
+  return reader
 }

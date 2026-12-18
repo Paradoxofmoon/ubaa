@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +55,8 @@ fun CampusCardReaderScreen(modifier: Modifier = Modifier) {
   var status by remember { mutableStateOf<NfcStatus>(NfcStatus.Waiting) }
   val reader = rememberCampusCardReader { status = it }
   val clipboard = LocalClipboardManager.current
-  var copied by remember { mutableStateOf(false) }
+  // 记录「已复制」对应的卡号：换卡/重读后自动恢复成「复制卡号」，不会沿用上一张卡的提示。
+  var copiedUid by remember { mutableStateOf<String?>(null) }
 
   var checkIns by remember { mutableStateOf(CampusCardCheckInStore.all()) }
   var checkInLabel by remember { mutableStateOf("") }
@@ -63,6 +65,13 @@ fun CampusCardReaderScreen(modifier: Modifier = Modifier) {
   val today = remember(checkIns) { todayPrefix() }
   val todayCount =
       remember(checkIns, today) { checkIns.count { formatDate(it.atEpochMs).startsWith(today) } }
+  val snapshot = (status as? NfcStatus.Success)?.snapshot
+
+  // 读卡结果变化（换卡 / 重读 / 回到等待）时清掉上一张卡的临时提示，避免张冠李戴。
+  LaunchedEffect(snapshot?.uid) {
+    copiedUid = null
+    lastCheckInMessage = null
+  }
 
   LazyColumn(
       modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -99,10 +108,10 @@ fun CampusCardReaderScreen(modifier: Modifier = Modifier) {
               OutlinedButton(
                   onClick = {
                     clipboard.setText(AnnotatedString(s.snapshot.uid))
-                    copied = true
+                    copiedUid = s.snapshot.uid
                   }
               ) {
-                Text(if (copied) "卡号已复制" else "复制卡号")
+                Text(if (copiedUid == s.snapshot.uid) "卡号已复制" else "复制卡号")
               }
               OutlinedButton(onClick = { status = NfcStatus.Waiting }) { Text("重读") }
             }
@@ -117,8 +126,6 @@ fun CampusCardReaderScreen(modifier: Modifier = Modifier) {
         }
       }
     }
-
-    val snapshot = (status as? NfcStatus.Success)?.snapshot
 
     // 签到区：读出卡号后即可打卡
     item {
@@ -176,6 +183,7 @@ fun CampusCardReaderScreen(modifier: Modifier = Modifier) {
       item {
         CheckInHistorySection(checkIns) {
           checkIns = emptyList()
+          lastCheckInMessage = null
           CampusCardCheckInStore.clear()
         }
       }
@@ -187,8 +195,14 @@ fun CampusCardReaderScreen(modifier: Modifier = Modifier) {
 
 @Composable
 private fun CheckInHistorySection(records: List<CardCheckInRecord>, onClear: () -> Unit) {
-  PageSection(title = "签到记录", subtitle = "保留最近 ${records.size} 条") {
-    records.take(10).forEach { record ->
+  val shown = records.take(10)
+  PageSection(
+      title = "签到记录",
+      subtitle =
+          if (records.size > shown.size) "本机共 ${records.size} 条，显示最近 ${shown.size} 条"
+          else "本机共 ${records.size} 条",
+  ) {
+    shown.forEach { record ->
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Column {
           Text(

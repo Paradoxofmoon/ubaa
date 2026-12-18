@@ -15,7 +15,9 @@ import android.nfc.tech.NfcA
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -26,6 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -105,6 +109,9 @@ class AndroidCampusCardReader(private val activity: Activity) : CampusCardReader
   private var scope: CoroutineScope? = null
   private var statusCallback: ((NfcStatus) -> Unit)? = null
 
+  /** 同一时刻只允许一次读卡：连续贴卡/重复 intent 时避免多个读取 job 交叉 connect/close 同一个 Tag。 */
+  private val readMutex = Mutex()
+
   override val isSupported: Boolean
     get() = NfcAdapter.getDefaultAdapter(activity) != null
 
@@ -125,11 +132,13 @@ class AndroidCampusCardReader(private val activity: Activity) : CampusCardReader
       job.launch {
         withContext(Dispatchers.Main) { statusCallback?.invoke(NfcStatus.Reading) }
         val result =
-            runCatching { readTag(tag) }
-                .fold(
-                    onSuccess = { NfcStatus.Success(it) },
-                    onFailure = { NfcStatus.Failed(it.message ?: "读卡失败") },
-                )
+            readMutex.withLock {
+              runCatching { readTag(tag) }
+                  .fold(
+                      onSuccess = { NfcStatus.Success(it) },
+                      onFailure = { NfcStatus.Failed(it.message ?: "读卡失败") },
+                  )
+            }
         platformLog("NFC", "读卡结果: ${result::class.simpleName}")
         withContext(Dispatchers.Main) { statusCallback?.invoke(result) }
       }
@@ -205,35 +214,31 @@ private fun readTag(tag: Tag): CampusCardSnapshot {
 /** MIFARE Classic：用出厂默认密钥尝试逐个扇区读取，只统计可读性与是否有数据。 */
 private fun readMifare(mifare: MifareClassic): MifareSummary {
   runCatching { mifare.connect() }
-  val sectorCount = runCatching { mifare.sectorCount }.getOrDefault(0)
-  var readable = 0
-  var hasNonZero = false
-  val preview = mutableListOf<String>()
   val defaultKey = ByteArray(6) { 0xFF.toByte() }
 
-  for (sector in 0 until sectorCount) {
-    val authed =
-        runCatching { mifare.authenticateSectorWithKeyA(sector, defaultKey) }.getOrDefault(false)
-    if (!authed) continue
-    readable++
-    val blockCount = runCatching { mifare.getBlockCountInSector(sector) }.getOrDefault(0)
-    for (i in 0 until blockCount) {
-      val blockIndex = sector * 4 + i
-      val data = runCatching { mifare.readBlock(blockIndex) }.getOrNull() ?: continue
-      if (data.any { it != 0.toByte() }) hasNonZero = true
-      if (preview.size < 6) {
-        preview += "块 $blockIndex: ${data.joinToString(" ") { "%02X".format(it) }}"
-      }
-    }
-  }
+  // 汇总逻辑（排除 sector trailer / block 0、4K 卡块号换算）抽成 commonMain 纯函数，见 readMifareSummary。
+  val summary =
+      readMifareSummary(
+          sectorCount = runCatching { mifare.sectorCount }.getOrDefault(0),
+          // 出厂默认密钥：先用 Key A，失败再用 Key B（部分卡只保留 Key B 默认值）。均只读认证，不写卡。
+          authenticate = { sector ->
+            runCatching { mifare.authenticateSectorWithKeyA(sector, defaultKey) }
+                .getOrDefault(false) ||
+                runCatching { mifare.authenticateSectorWithKeyB(sector, defaultKey) }
+                    .getOrDefault(false)
+          },
+          blocksInSector = { sector ->
+            runCatching { mifare.getBlockCountInSector(sector) }.getOrDefault(0)
+          },
+          // 4K 卡从 sector 32 起每扇区 16 块，必须用 sectorToBlock 换算，不能写死 sector * 4。
+          firstBlockOfSector = { sector ->
+            runCatching { mifare.sectorToBlock(sector) }.getOrDefault(sector * 4)
+          },
+          readBlock = { block -> runCatching { mifare.readBlock(block) }.getOrNull() },
+      )
   runCatching { mifare.close() }
 
-  return MifareSummary(
-      sectorCount = sectorCount,
-      readableSectors = readable,
-      hasNonZeroData = hasNonZero,
-      blockPreview = preview,
-  )
+  return summary
 }
 
 /** 探测 ISO-DEP 公开应用：PPSE 与 PBOC 借记 AID。两者都是公开 AID，读取不改变卡状态。 */
@@ -291,6 +296,9 @@ actual fun rememberCampusCardReader(onStatus: (NfcStatus) -> Unit): CampusCardRe
   val context = LocalContext.current
   val activity = remember(context) { context.findActivity() }
   val lifecycleOwner = LocalLifecycleOwner.current
+  // 重组可能带来新的 onStatus lambda；DisposableEffect 只注册一次 observer，
+  // 直接捕获旧 lambda 会永远回调到首次组合的闭包，必须用 rememberUpdatedState 取最新值。
+  val currentOnStatus by rememberUpdatedState(onStatus)
   val reader =
       remember(activity) {
         activity?.let { AndroidCampusCardReader(it) }
@@ -306,7 +314,7 @@ actual fun rememberCampusCardReader(onStatus: (NfcStatus) -> Unit): CampusCardRe
   DisposableEffect(lifecycleOwner, reader) {
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
-        Lifecycle.Event.ON_RESUME -> reader.start(onStatus)
+        Lifecycle.Event.ON_RESUME -> reader.start { currentOnStatus(it) }
         Lifecycle.Event.ON_PAUSE -> reader.stop()
         else -> Unit
       }
