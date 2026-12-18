@@ -1,5 +1,7 @@
 package cn.edu.ubaa.ui.navigation
 
+import cn.edu.ubaa.ui.common.components.BottomNavTab
+
 /** 应用程序所有的屏幕页面定义。 */
 enum class AppScreen {
   HOME,
@@ -53,6 +55,14 @@ object AppScreenGroups {
   /** 底部导航的一级页面。 */
   val root: Set<AppScreen> = setOf(AppScreen.HOME, AppScreen.REGULAR, AppScreen.ADVANCED)
 
+  /**
+   * 不显示底部导航的页面：除三个一级页面外全部隐藏。
+   *
+   * 之前这份「隐藏名单」是在 MainAppScreen 里手写的 30 多项 listOf，新增的 SPORT_HOME、BUS_HOME、CAMPUS_CARD_READER
+   * 都漏了——这些页面底部还显示着 tab 栏，与同级的 CGYY / LIBBOOK / CARD 表现不一致。改为从枚举推导，新增页面自动生效。
+   */
+  val bottomNavHidden: Set<AppScreen> = AppScreen.entries.toSet() - root
+
   /** 不显示全局顶栏的全屏页面（网页类，避免与页面自带返回键重叠）。 */
   val fullScreen: Set<AppScreen> = setOf(AppScreen.SCHEDULE, AppScreen.CGYY_WEBVIEW_RESERVE)
 
@@ -72,6 +82,56 @@ object AppScreenGroups {
 
   val ygdk: Set<AppScreen> = setOf(AppScreen.YGDK_HOME, AppScreen.YGDK_FORM)
 }
+
+/**
+ * 屏幕所属的底部 Tab（决定进入该屏 / 回退到该屏时高亮哪个 tab；null 表示不改动当前高亮）。
+ *
+ * 之前 `navigateTo` 和 `navigateBack` 里各有一份 30 多行的 when 映射，加一个页面要改两处、还漏过
+ * BUS_HOME / CAMPUS_CARD_READER；现在只维护这一份。
+ */
+internal fun appScreenBottomTab(screen: AppScreen): BottomNavTab? =
+    when (screen) {
+      AppScreen.HOME -> BottomNavTab.HOME
+      AppScreen.REGULAR,
+      AppScreen.SCHEDULE,
+      AppScreen.EXAM,
+      AppScreen.GRADE,
+      AppScreen.COURSE_DETAIL,
+      AppScreen.CLASSROOM_QUERY,
+      AppScreen.SPOC_ASSIGNMENTS,
+      AppScreen.SPOC_ASSIGNMENT_DETAIL,
+      AppScreen.JUDGE_ASSIGNMENTS,
+      AppScreen.JUDGE_ASSIGNMENT_DETAIL,
+      AppScreen.LIBBOOK_HOME,
+      AppScreen.LIBBOOK_RESERVE,
+      AppScreen.LIBBOOK_BOOKINGS,
+      AppScreen.CARD,
+      AppScreen.NETWORK,
+      AppScreen.ZFW,
+      AppScreen.ELECTRICITY -> BottomNavTab.REGULAR
+      AppScreen.ADVANCED,
+      AppScreen.BYKC_HOME,
+      AppScreen.BYKC_COURSES,
+      AppScreen.BYKC_DETAIL,
+      AppScreen.BYKC_CHOSEN,
+      AppScreen.BYKC_STATISTICS,
+      AppScreen.SIGNIN,
+      AppScreen.CGYY_HOME,
+      AppScreen.CGYY_RESERVE_PICKER,
+      AppScreen.CGYY_RESERVE_FORM,
+      AppScreen.CGYY_ORDERS,
+      AppScreen.CGYY_LOCK_CODE,
+      AppScreen.CGYY_WEBVIEW_RESERVE,
+      AppScreen.SPORT_HOME,
+      AppScreen.BUS_HOME,
+      AppScreen.EVALUATION,
+      AppScreen.YGDK_HOME,
+      AppScreen.YGDK_FORM,
+      AppScreen.CAMPUS_CARD_READER -> BottomNavTab.ADVANCED
+      AppScreen.MY,
+      AppScreen.SETTINGS,
+      AppScreen.ABOUT -> null
+    }
 
 /**
  * 顶栏标题。

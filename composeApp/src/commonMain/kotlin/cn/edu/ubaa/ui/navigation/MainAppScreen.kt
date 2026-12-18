@@ -29,58 +29,30 @@ import cn.edu.ubaa.ui.common.util.BackHandlerCompat
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 import cn.edu.ubaa.ui.screens.balance.BalanceAlertUiState
 import cn.edu.ubaa.ui.screens.balance.BalanceAlertViewModel
-import cn.edu.ubaa.ui.screens.bus.BusScreen
 import cn.edu.ubaa.ui.screens.bus.BusViewModel
 import cn.edu.ubaa.ui.screens.bykc.*
-import cn.edu.ubaa.ui.screens.card.CardScreen
 import cn.edu.ubaa.ui.screens.card.CardUiState
 import cn.edu.ubaa.ui.screens.card.CardViewModel
-import cn.edu.ubaa.ui.screens.cgyy.CgyyHomeScreen
-import cn.edu.ubaa.ui.screens.cgyy.CgyyLockCodeScreen
-import cn.edu.ubaa.ui.screens.cgyy.CgyyOrdersScreen
-import cn.edu.ubaa.ui.screens.cgyy.CgyyReserveFormScreen
-import cn.edu.ubaa.ui.screens.cgyy.CgyyReservePickerScreen
 import cn.edu.ubaa.ui.screens.cgyy.CgyyUiState
 import cn.edu.ubaa.ui.screens.cgyy.CgyyViewModel
-import cn.edu.ubaa.ui.screens.cgyy.CgyyWebViewReserveScreen
-import cn.edu.ubaa.ui.screens.classroom.ClassroomQueryScreen
 import cn.edu.ubaa.ui.screens.classroom.ClassroomViewModel
-import cn.edu.ubaa.ui.screens.electricity.ElectricityScreen
 import cn.edu.ubaa.ui.screens.electricity.ElectricityUiState
 import cn.edu.ubaa.ui.screens.electricity.ElectricityViewModel
-import cn.edu.ubaa.ui.screens.evaluation.EvaluationScreen
 import cn.edu.ubaa.ui.screens.evaluation.EvaluationViewModel
-import cn.edu.ubaa.ui.screens.exam.ExamScreen
 import cn.edu.ubaa.ui.screens.exam.ExamUiState
 import cn.edu.ubaa.ui.screens.exam.ExamViewModel
-import cn.edu.ubaa.ui.screens.grade.GradeScreen
 import cn.edu.ubaa.ui.screens.grade.GradeUiState
 import cn.edu.ubaa.ui.screens.grade.GradeViewModel
-import cn.edu.ubaa.ui.screens.judge.JudgeAssignmentDetailScreen
-import cn.edu.ubaa.ui.screens.judge.JudgeAssignmentsScreen
 import cn.edu.ubaa.ui.screens.judge.JudgeSortField
 import cn.edu.ubaa.ui.screens.judge.JudgeViewModel
-import cn.edu.ubaa.ui.screens.libbook.LibBookBookingsScreen
-import cn.edu.ubaa.ui.screens.libbook.LibBookHomeScreen
-import cn.edu.ubaa.ui.screens.libbook.LibBookReserveScreen
 import cn.edu.ubaa.ui.screens.libbook.LibBookViewModel
 import cn.edu.ubaa.ui.screens.menu.*
-import cn.edu.ubaa.ui.screens.network.CampusNetScreen
 import cn.edu.ubaa.ui.screens.network.CampusNetUiState
 import cn.edu.ubaa.ui.screens.network.CampusNetViewModel
-import cn.edu.ubaa.ui.screens.nfc.CampusCardReaderScreen
-import cn.edu.ubaa.ui.screens.schedule.CourseDetailScreen
-import cn.edu.ubaa.ui.screens.schedule.ScheduleScreen
 import cn.edu.ubaa.ui.screens.schedule.ScheduleViewModel
-import cn.edu.ubaa.ui.screens.signin.SigninScreen
 import cn.edu.ubaa.ui.screens.signin.SigninViewModel
-import cn.edu.ubaa.ui.screens.spoc.SpocAssignmentDetailScreen
-import cn.edu.ubaa.ui.screens.spoc.SpocAssignmentsScreen
 import cn.edu.ubaa.ui.screens.spoc.SpocSortField
 import cn.edu.ubaa.ui.screens.spoc.SpocViewModel
-import cn.edu.ubaa.ui.screens.sport.SportScreen
-import cn.edu.ubaa.ui.screens.ygdk.YgdkClockinFormScreen
-import cn.edu.ubaa.ui.screens.ygdk.YgdkHomeScreen
 import cn.edu.ubaa.ui.screens.ygdk.YgdkUiState
 import cn.edu.ubaa.ui.screens.ygdk.YgdkViewModel
 import kotlin.time.Clock
@@ -436,46 +408,7 @@ fun MainAppScreen(
   /** 跳转至指定页面，并自动更新底部 Tab 激活状态。 */
   fun navigateTo(screen: AppScreen, bottomTab: BottomNavTab? = null) {
     navController.navigateTo(screen)
-    val tab =
-        bottomTab
-            ?: when (screen) {
-              AppScreen.HOME -> BottomNavTab.HOME
-              AppScreen.REGULAR,
-              AppScreen.SCHEDULE,
-              AppScreen.EXAM,
-              AppScreen.GRADE,
-              AppScreen.COURSE_DETAIL,
-              AppScreen.CLASSROOM_QUERY,
-              AppScreen.SPOC_ASSIGNMENTS,
-              AppScreen.SPOC_ASSIGNMENT_DETAIL,
-              AppScreen.JUDGE_ASSIGNMENTS,
-              AppScreen.JUDGE_ASSIGNMENT_DETAIL,
-              AppScreen.LIBBOOK_HOME,
-              AppScreen.LIBBOOK_RESERVE,
-              AppScreen.LIBBOOK_BOOKINGS,
-              AppScreen.CARD,
-              AppScreen.NETWORK,
-              AppScreen.ZFW,
-              AppScreen.ELECTRICITY -> BottomNavTab.REGULAR
-              AppScreen.ADVANCED,
-              AppScreen.BYKC_HOME,
-              AppScreen.BYKC_COURSES,
-              AppScreen.BYKC_DETAIL,
-              AppScreen.BYKC_CHOSEN,
-              AppScreen.BYKC_STATISTICS,
-              AppScreen.SIGNIN,
-              AppScreen.CGYY_HOME,
-              AppScreen.CGYY_RESERVE_PICKER,
-              AppScreen.CGYY_RESERVE_FORM,
-              AppScreen.CGYY_ORDERS,
-              AppScreen.CGYY_LOCK_CODE,
-              AppScreen.CGYY_WEBVIEW_RESERVE,
-              AppScreen.SPORT_HOME,
-              AppScreen.EVALUATION,
-              AppScreen.YGDK_HOME,
-              AppScreen.YGDK_FORM -> BottomNavTab.ADVANCED
-              else -> null
-            }
+    val tab = bottomTab ?: appScreenBottomTab(screen)
     tab?.let { selectedBottomTab = it }
     if (screen !in listOf(AppScreen.MY, AppScreen.SETTINGS, AppScreen.ABOUT)) showSidebar = false
   }
@@ -484,53 +417,10 @@ fun MainAppScreen(
   fun navigateBack() {
     if (navController.navigateBack()) {
       val top = navController.currentScreen
-      val tab =
-          when (top) {
-            AppScreen.HOME -> BottomNavTab.HOME
-            AppScreen.REGULAR,
-            AppScreen.SCHEDULE,
-            AppScreen.EXAM,
-            AppScreen.GRADE,
-            AppScreen.COURSE_DETAIL,
-            AppScreen.CLASSROOM_QUERY,
-            AppScreen.SPOC_ASSIGNMENTS,
-            AppScreen.SPOC_ASSIGNMENT_DETAIL,
-            AppScreen.JUDGE_ASSIGNMENTS,
-            AppScreen.JUDGE_ASSIGNMENT_DETAIL,
-            AppScreen.LIBBOOK_HOME,
-            AppScreen.LIBBOOK_RESERVE,
-            AppScreen.LIBBOOK_BOOKINGS,
-            AppScreen.CARD,
-            AppScreen.NETWORK,
-            AppScreen.ZFW,
-            AppScreen.ELECTRICITY -> BottomNavTab.REGULAR
-            AppScreen.ADVANCED,
-            AppScreen.BYKC_HOME,
-            AppScreen.BYKC_COURSES,
-            AppScreen.BYKC_DETAIL,
-            AppScreen.BYKC_CHOSEN,
-            AppScreen.BYKC_STATISTICS,
-            AppScreen.SIGNIN,
-            AppScreen.CGYY_HOME,
-            AppScreen.CGYY_RESERVE_PICKER,
-            AppScreen.CGYY_RESERVE_FORM,
-            AppScreen.CGYY_ORDERS,
-            AppScreen.CGYY_LOCK_CODE,
-            AppScreen.SPORT_HOME,
-            AppScreen.EVALUATION,
-            AppScreen.YGDK_HOME,
-            AppScreen.YGDK_FORM -> BottomNavTab.ADVANCED
-            else -> null
-          }
-      tab?.let { selectedBottomTab = it }
+      appScreenBottomTab(top)?.let { selectedBottomTab = it }
       if (top in listOf(AppScreen.MY, AppScreen.SETTINGS, AppScreen.ABOUT)) showSidebar = true
     } else {
-      selectedBottomTab =
-          when (navController.currentScreen) {
-            AppScreen.REGULAR -> BottomNavTab.REGULAR
-            AppScreen.ADVANCED -> BottomNavTab.ADVANCED
-            else -> BottomNavTab.HOME
-          }
+      selectedBottomTab = appScreenBottomTab(navController.currentScreen) ?: BottomNavTab.HOME
       showSidebar = false
     }
   }
@@ -663,6 +553,94 @@ fun MainAppScreen(
     }
   }
 
+  val routeDeps =
+      MainRouteDeps(
+          navigateTo = { screen -> navigateTo(screen) },
+          navigateBack = { navigateBack() },
+          todayScheduleState = todayScheduleState,
+          homeIsRefreshing = homeIsRefreshing,
+          homeTodoItems = homeTodoItems,
+          homeTodoLoading = homeTodoLoading,
+          homeTodoLoadingSources = homeTodoLoadingSources,
+          homeTodoFailedSources = homeTodoFailedSources,
+          signingTodoId =
+              signinUiState.signingInCourseId?.let { courseId -> "signin:$courseId" },
+          onRetrySchedule = { scheduleViewModel.loadTodaySchedule() },
+          onRefreshHome = { refreshHomeData() },
+          onTodoClick = { todoItem -> handleHomeTodoClick(todoItem) },
+          onSigninTodoClick = { courseId -> signinViewModel.performSignin(courseId) },
+          balanceAlert = balanceAlertUiState,
+          onBalanceAlertGoCard = { navigateTo(AppScreen.CARD) },
+          onBalanceAlertDismiss = { balanceAlertViewModel?.dismissBanner() },
+          regularGridState = regularGridState,
+          advancedGridState = advancedGridState,
+          userInfo = userInfo,
+          connectionMode = connectionMode,
+          availableConnectionModes = availableConnectionModes,
+          onConnectionModeSelected = onConnectionModeSelected,
+          scheduleViewModel = scheduleViewModel,
+          scheduleUiState = scheduleUiState,
+          selectedCourse = selectedCourse,
+          onScheduleCourseClick = {
+            selectedCourse = it
+            navigateTo(AppScreen.COURSE_DETAIL)
+          },
+          examViewModel = examViewModel,
+          gradeViewModel = gradeViewModel,
+          signinViewModel = signinViewModel,
+          bykcViewModel = bykcViewModel,
+          bykcCoursesState = bykcCoursesState,
+          bykcDetailState = bykcDetailState,
+          bykcChosenState = bykcChosenState,
+          bykcCourseFilters = bykcCourseFilters,
+          bykcCoursesListState = bykcCoursesListState,
+          selectedBykcCourseId = selectedBykcCourseId,
+          selectedBykcCourseSnapshot = selectedBykcCourseSnapshot,
+          onBykcCourseClick = {
+            selectedBykcCourseId = it.id
+            selectedBykcCourseSnapshot = it
+            bykcViewModel.loadCourseDetail(it.id)
+            navigateTo(AppScreen.BYKC_DETAIL)
+          },
+          onBykcChosenCourseClick = {
+            selectedBykcCourseId = it.courseId
+            selectedBykcCourseSnapshot = null
+            bykcViewModel.loadCourseDetail(it.courseId)
+            navigateTo(AppScreen.BYKC_DETAIL)
+          },
+          onBykcFiltersChange = { newFilters -> updateBykcCourseFilters(newFilters) },
+          classroomViewModel = classroomViewModel,
+          spocViewModel = spocViewModel,
+          selectedSpocAssignmentId = selectedSpocAssignmentId,
+          onSpocAssignmentClick = {
+            selectedSpocAssignmentId = it.assignmentId
+            spocViewModel.loadAssignmentDetail(it.assignmentId)
+            navigateTo(AppScreen.SPOC_ASSIGNMENT_DETAIL)
+          },
+          judgeViewModel = judgeViewModel,
+          selectedJudgeCourseId = selectedJudgeCourseId,
+          selectedJudgeAssignmentId = selectedJudgeAssignmentId,
+          onJudgeAssignmentClick = {
+            selectedJudgeCourseId = it.courseId
+            selectedJudgeAssignmentId = it.assignmentId
+            judgeViewModel.loadAssignmentDetail(it.courseId, it.assignmentId)
+            navigateTo(AppScreen.JUDGE_ASSIGNMENT_DETAIL)
+          },
+          cgyyViewModel = cgyyViewModel,
+          sportViewModel = sportViewModel,
+          busViewModel = busViewModel,
+          evaluationViewModel = evaluationViewModel,
+          ygdkViewModel = ygdkViewModel,
+          ygdkUiState = ygdkUiState,
+          libBookViewModel = libBookViewModel,
+          cardViewModel = cardViewModel,
+          cardUiState = cardUiState,
+          campusNetViewModel = campusNetViewModel,
+          campusNetUiState = campusNetUiState,
+          electricityViewModel = electricityViewModel,
+          electricityUiState = electricityUiState,
+      )
+
   val screenTitle = appScreenTitle(currentScreen, gradeUiState.selectedTerm?.itemName)
 
   Box(modifier = modifier.fillMaxSize()) {
@@ -744,384 +722,10 @@ fun MainAppScreen(
       }
 
       Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-        when (currentScreen) {
-          AppScreen.HOME ->
-              HomeScreen(
-                  todayClasses = todayScheduleState.todayClasses,
-                  isLoading = todayScheduleState.isLoading,
-                  isRefreshing = homeIsRefreshing,
-                  error = todayScheduleState.error,
-                  todoItems = homeTodoItems,
-                  todoLoading = homeTodoLoading,
-                  todoLoadingSources = homeTodoLoadingSources,
-                  todoFailedSources = homeTodoFailedSources,
-                  signingTodoId =
-                      signinUiState.signingInCourseId?.let { courseId -> "signin:$courseId" },
-                  onRetrySchedule = { scheduleViewModel.loadTodaySchedule() },
-                  onRefresh = { refreshHomeData() },
-                  onTodoClick = { todoItem -> handleHomeTodoClick(todoItem) },
-                  onSigninTodoClick = { courseId -> signinViewModel.performSignin(courseId) },
-                  balanceAlertVisible = balanceAlertUiState.bannerVisible,
-                  balanceAlertBalanceYuan = balanceAlertUiState.bannerBalanceYuan,
-                  balanceAlertThresholdYuan = balanceAlertUiState.thresholdYuan,
-                  onBalanceAlertGoCard = { navigateTo(AppScreen.CARD) },
-                  onBalanceAlertDismiss = { balanceAlertViewModel?.dismissBanner() },
-              )
-          AppScreen.REGULAR ->
-              RegularFeaturesScreen(
-                  onScheduleClick = { navigateTo(AppScreen.SCHEDULE) },
-                  onExamClick = { navigateTo(AppScreen.EXAM) },
-                  onGradeClick = { navigateTo(AppScreen.GRADE) },
-                  onBykcClick = { navigateTo(AppScreen.BYKC_HOME) },
-                  onClassroomClick = { navigateTo(AppScreen.CLASSROOM_QUERY) },
-                  onSpocClick = { navigateTo(AppScreen.SPOC_ASSIGNMENTS) },
-                  onJudgeClick = { navigateTo(AppScreen.JUDGE_ASSIGNMENTS) },
-                  onLibBookClick = { navigateTo(AppScreen.LIBBOOK_HOME) },
-                  onCardClick = { navigateTo(AppScreen.CARD) },
-                  onNetworkClick = { navigateTo(AppScreen.NETWORK) },
-                  onElectricityClick = { navigateTo(AppScreen.ELECTRICITY) },
-                  gridState = regularGridState,
-              )
-          AppScreen.ADVANCED ->
-              AdvancedFeaturesScreen(
-                  onCgyyClick = { navigateTo(AppScreen.CGYY_HOME) },
-                  onVenueClick = { navigateTo(AppScreen.SPORT_HOME) },
-                  onBusClick = { navigateTo(AppScreen.BUS_HOME) },
-                  onEvaluationClick = { navigateTo(AppScreen.EVALUATION) },
-                  onYgdkClick = { navigateTo(AppScreen.YGDK_HOME) },
-                  onCardReaderClick = { navigateTo(AppScreen.CAMPUS_CARD_READER) },
-                  gridState = advancedGridState,
-              )
-          AppScreen.CAMPUS_CARD_READER -> CampusCardReaderScreen()
-          AppScreen.MY -> MyScreen(userInfo = userInfo)
-          AppScreen.SETTINGS ->
-              SettingsScreen(
-                  currentMode = connectionMode,
-                  availableModes = availableConnectionModes,
-                  onModeSelected = onConnectionModeSelected,
-              )
-          AppScreen.ABOUT -> AboutScreen()
-          AppScreen.SCHEDULE ->
-              ScheduleScreen(
-                  terms = scheduleUiState.terms,
-                  weeks = scheduleUiState.weeks,
-                  weeklySchedule = scheduleUiState.weeklySchedule,
-                  selectedTerm = scheduleUiState.selectedTerm,
-                  selectedWeek = scheduleUiState.selectedWeek,
-                  isLoading = scheduleUiState.isLoading,
-                  error = scheduleUiState.error,
-                  onTermSelected = { scheduleViewModel.selectTerm(it) },
-                  onWeekSelected = { scheduleViewModel.selectWeek(it) },
-                  onNavigateBack = { navigateBack() },
-                  onCourseClick = {
-                    selectedCourse = it
-                    navigateTo(AppScreen.COURSE_DETAIL)
-                  },
-              )
-          AppScreen.EXAM -> examViewModel?.let { ExamScreen(viewModel = it) }
-          AppScreen.GRADE -> gradeViewModel?.let { GradeScreen(viewModel = it) }
-          AppScreen.COURSE_DETAIL -> selectedCourse?.let { CourseDetailScreen(course = it) }
-          AppScreen.BYKC_HOME ->
-              BykcHomeScreen(
-                  onSelectCourseClick = { navigateTo(AppScreen.BYKC_COURSES) },
-                  onMyCoursesClick = { navigateTo(AppScreen.BYKC_CHOSEN) },
-                  onStatisticsClick = {
-                    bykcViewModel.ensureStatisticsLoaded()
-                    navigateTo(AppScreen.BYKC_STATISTICS)
-                  },
-              )
-          AppScreen.BYKC_STATISTICS -> BykcStatisticsScreen(viewModel = bykcViewModel)
-          AppScreen.SIGNIN -> SigninScreen(viewModel = signinViewModel)
-          AppScreen.BYKC_COURSES ->
-              BykcCoursesScreen(
-                  courses = bykcCoursesState.courses,
-                  isLoading = bykcCoursesState.isLoading,
-                  isLoadingMore = bykcCoursesState.isLoadingMore,
-                  hasMorePages = bykcCoursesState.hasMorePages,
-                  filters = bykcCourseFilters,
-                  error = bykcCoursesState.error,
-                  listState = bykcCoursesListState,
-                  onCourseClick = {
-                    selectedBykcCourseId = it.id
-                    selectedBykcCourseSnapshot = it
-                    bykcViewModel.loadCourseDetail(it.id)
-                    navigateTo(AppScreen.BYKC_DETAIL)
-                  },
-                  onFiltersChange = ::updateBykcCourseFilters,
-                  onRefresh = {
-                    bykcViewModel.loadCourses(
-                        includeExpired = bykcCourseFilters.requiresAllCourses()
-                    )
-                  },
-                  onLoadMore = {
-                    bykcViewModel.loadMoreCourses(
-                        includeExpired = bykcCourseFilters.requiresAllCourses()
-                    )
-                  },
-              )
-          AppScreen.BYKC_DETAIL ->
-              BykcCourseDetailScreen(
-                  course = bykcDetailState.course,
-                  listSnapshot = selectedBykcCourseSnapshot,
-                  isLoading = bykcDetailState.isLoading,
-                  error = bykcDetailState.error,
-                  operationInProgress = bykcDetailState.operationInProgress,
-                  operationMessage = bykcDetailState.operationMessage,
-                  onSelectClick = {
-                    selectedBykcCourseId?.let { bykcViewModel.selectCourse(it) { _, _ -> } }
-                  },
-                  onDeselectClick = {
-                    selectedBykcCourseId?.let { bykcViewModel.deselectCourse(it) { _, _ -> } }
-                  },
-                  onSignInClick = {
-                    selectedBykcCourseId?.let {
-                      bykcViewModel.signCourse(it, null, null, 1) { _, _ -> }
-                    }
-                  },
-                  onSignOutClick = {
-                    selectedBykcCourseId?.let {
-                      bykcViewModel.signCourse(it, null, null, 2) { _, _ -> }
-                    }
-                  },
-                  onClearMessage = { bykcViewModel.clearOperationMessage() },
-              )
-          AppScreen.BYKC_CHOSEN ->
-              BykcChosenCoursesScreen(
-                  courses = bykcChosenState.courses,
-                  isLoading = bykcChosenState.isLoading,
-                  error = bykcChosenState.error,
-                  onCourseClick = {
-                    selectedBykcCourseId = it.courseId
-                    selectedBykcCourseSnapshot = null
-                    bykcViewModel.loadCourseDetail(it.courseId)
-                    navigateTo(AppScreen.BYKC_DETAIL)
-                  },
-                  onRefresh = { bykcViewModel.loadChosenCourses() },
-              )
-          AppScreen.CLASSROOM_QUERY ->
-              classroomViewModel?.let {
-                ClassroomQueryScreen(viewModel = it, onBackClick = { navigateBack() })
-              }
-          AppScreen.CGYY_HOME ->
-              CgyyHomeScreen(
-                  onReserveClick = { navigateTo(AppScreen.CGYY_RESERVE_PICKER) },
-                  onOrdersClick = {
-                    cgyyViewModel?.ensureOrdersLoaded()
-                    navigateTo(AppScreen.CGYY_ORDERS)
-                  },
-                  onLockCodeClick = { navigateTo(AppScreen.CGYY_LOCK_CODE) },
-              )
-          AppScreen.CGYY_RESERVE_PICKER ->
-              cgyyViewModel?.let {
-                CgyyReservePickerScreen(
-                    viewModel = it,
-                    onNext = { navigateTo(AppScreen.CGYY_RESERVE_FORM) },
-                )
-              }
-          AppScreen.CGYY_RESERVE_FORM ->
-              cgyyViewModel?.let {
-                CgyyReserveFormScreen(
-                    viewModel = it,
-                    onBackToSelection = { navigateBack() },
-                    onSubmitSuccess = { navigateTo(AppScreen.CGYY_ORDERS) },
-                )
-              }
-          AppScreen.CGYY_ORDERS -> cgyyViewModel?.let { CgyyOrdersScreen(viewModel = it) }
-          AppScreen.CGYY_LOCK_CODE -> cgyyViewModel?.let { CgyyLockCodeScreen(viewModel = it) }
-          AppScreen.CGYY_WEBVIEW_RESERVE ->
-              CgyyWebViewReserveScreen(onBackClick = { navigateBack() })
-          AppScreen.SPORT_HOME ->
-              sportViewModel?.let { vm -> SportScreen(viewModel = vm) }
-                  ?: Box(modifier = Modifier.fillMaxSize())
-          AppScreen.BUS_HOME ->
-              busViewModel?.let { vm -> BusScreen(viewModel = vm) }
-                  ?: Box(modifier = Modifier.fillMaxSize())
-          AppScreen.EVALUATION -> evaluationViewModel?.let { EvaluationScreen(viewModel = it) }
-          AppScreen.YGDK_HOME ->
-              ygdkViewModel?.let {
-                YgdkHomeScreen(
-                    uiState = ygdkUiState,
-                    onRefresh = { it.refreshAll() },
-                    onLoadMore = { it.loadMoreRecords() },
-                    onAddClick = { navigateTo(AppScreen.YGDK_FORM) },
-                    onHomeReminderEnabledChange = { enabled -> it.setHomeReminderEnabled(enabled) },
-                    onMessageConsumed = { it.clearSubmitMessage() },
-                )
-              }
-          AppScreen.YGDK_FORM ->
-              ygdkViewModel?.let { viewModel ->
-                YgdkClockinFormScreen(
-                    uiState = ygdkUiState,
-                    imagePicker =
-                        cn.edu.ubaa.ui.common.util.rememberPlatformImagePicker(
-                            onImagePicked = { viewModel.setPhoto(it) },
-                            onError = { viewModel.showMessage(it) },
-                        ),
-                    onItemSelected = { viewModel.updateItemId(it) },
-                    onStartTimeChange = { viewModel.updateStartTime(it) },
-                    onEndTimeChange = { viewModel.updateEndTime(it) },
-                    onPlaceChange = { viewModel.updatePlace(it) },
-                    onShareChange = { viewModel.setShareToSquare(it) },
-                    onClearPhoto = { viewModel.clearPhoto() },
-                    onSubmit = { viewModel.submitClockin { navigateBack() } },
-                )
-              }
-          AppScreen.SPOC_ASSIGNMENTS ->
-              SpocAssignmentsScreen(
-                  viewModel = spocViewModel,
-                  onAssignmentClick = {
-                    selectedSpocAssignmentId = it.assignmentId
-                    spocViewModel.loadAssignmentDetail(it.assignmentId)
-                    navigateTo(AppScreen.SPOC_ASSIGNMENT_DETAIL)
-                  },
-              )
-          AppScreen.SPOC_ASSIGNMENT_DETAIL ->
-              SpocAssignmentDetailScreen(
-                  viewModel = spocViewModel,
-                  onRetry = {
-                    selectedSpocAssignmentId?.let { assignmentId ->
-                      spocViewModel.loadAssignmentDetail(assignmentId)
-                    }
-                  },
-              )
-          AppScreen.JUDGE_ASSIGNMENTS ->
-              JudgeAssignmentsScreen(
-                  viewModel = judgeViewModel,
-                  onAssignmentClick = {
-                    selectedJudgeCourseId = it.courseId
-                    selectedJudgeAssignmentId = it.assignmentId
-                    judgeViewModel.loadAssignmentDetail(it.courseId, it.assignmentId)
-                    navigateTo(AppScreen.JUDGE_ASSIGNMENT_DETAIL)
-                  },
-              )
-          AppScreen.JUDGE_ASSIGNMENT_DETAIL ->
-              JudgeAssignmentDetailScreen(
-                  viewModel = judgeViewModel,
-                  onRetry = {
-                    val courseId = selectedJudgeCourseId
-                    val assignmentId = selectedJudgeAssignmentId
-                    if (courseId != null && assignmentId != null) {
-                      judgeViewModel.loadAssignmentDetail(courseId, assignmentId)
-                    }
-                  },
-              )
-          AppScreen.LIBBOOK_HOME ->
-              LibBookHomeScreen(
-                  onReserveClick = { navigateTo(AppScreen.LIBBOOK_RESERVE) },
-                  onBookingsClick = {
-                    libBookViewModel?.ensureBookingsLoaded()
-                    navigateTo(AppScreen.LIBBOOK_BOOKINGS)
-                  },
-              )
-          AppScreen.LIBBOOK_RESERVE ->
-              libBookViewModel?.let {
-                LibBookReserveScreen(
-                    viewModel = it,
-                    onSubmitSuccess = { navigateTo(AppScreen.LIBBOOK_BOOKINGS) },
-                )
-              }
-          AppScreen.LIBBOOK_BOOKINGS ->
-              libBookViewModel?.let { LibBookBookingsScreen(viewModel = it) }
-          AppScreen.CARD ->
-              cardViewModel?.let { viewModel ->
-                CardScreen(
-                    uiState = cardUiState,
-                    onRefresh = { viewModel.refresh() },
-                    onRetry = { viewModel.refresh() },
-                    onLoadPayWays = { viewModel.loadPayWays() },
-                    onAmountChange = viewModel::onAmountChange,
-                    onBeginRecharge = viewModel::beginRecharge,
-                    onClearPendingPay = { viewModel.clearPendingPay() },
-                    onThresholdInputChange = viewModel::onThresholdInputChange,
-                    onSaveThreshold = viewModel::saveBalanceThreshold,
-                    onClearThreshold = viewModel::clearBalanceThreshold,
-                )
-              }
-          AppScreen.NETWORK,
-          AppScreen.ZFW ->
-              campusNetViewModel?.let { viewModel ->
-                CampusNetScreen(
-                    uiState = campusNetUiState,
-                    onUsernameChange = viewModel::onUsernameChange,
-                    onPasswordChange = viewModel::onPasswordChange,
-                    onCaptchaChange = viewModel::onCaptchaChange,
-                    onSmsCodeChange = viewModel::onSmsCodeChange,
-                    onLogin = viewModel::login,
-                    onSubmitSms = viewModel::submitSms,
-                    onRefreshCaptcha = viewModel::refreshCaptcha,
-                    onLogout = viewModel::logout,
-                    onRefreshTraffic = viewModel::refreshTraffic,
-                    onAmountChange = viewModel::onAmountChange,
-                    onPayCaptchaChange = viewModel::onPayCaptchaChange,
-                    onRefreshPayCaptcha = viewModel::refreshPayCaptcha,
-                    onSubmitPay = viewModel::submitPay,
-                    onChoosePayChannel = viewModel::choosePayChannel,
-                    onClearPendingPay = viewModel::clearPendingPay,
-                    onDismissMessage = viewModel::clearError,
-                )
-              }
-          AppScreen.ELECTRICITY ->
-              electricityViewModel?.let { viewModel ->
-                ElectricityScreen(
-                    uiState = electricityUiState,
-                    onCampusSelect = viewModel::onCampusSelect,
-                    onBuildingSelect = viewModel::onBuildingSelect,
-                    onFloorSelect = viewModel::onFloorSelect,
-                    onRoomSelect = viewModel::onRoomSelect,
-                    onMeterSelect = viewModel::onMeterSelect,
-                    onUseMeterForPay = viewModel::useSelectedMeterForPay,
-                    onMeterNumberChange = viewModel::onMeterNumberChange,
-                    onHistorySelect = viewModel::onHistorySelect,
-                    onHistoryRemove = viewModel::onHistoryRemove,
-                    onQueryMeter = viewModel::queryMeter,
-                    onPowerChange = viewModel::onPowerChange,
-                    onSubmitPay = viewModel::submitPay,
-                    onContinuePendingPay = viewModel::continuePendingPay,
-                    onCancelPendingPay = viewModel::cancelPendingPay,
-                    onClearPendingPay = viewModel::clearPendingPay,
-                    onRetryTree = viewModel::loadMeterTree,
-                )
-              }
-        }
+        MainRouteContent(currentScreen, routeDeps)
       }
 
-      if (
-          currentScreen !in
-              listOf(
-                  AppScreen.SCHEDULE,
-                  AppScreen.EXAM,
-                  AppScreen.GRADE,
-                  AppScreen.COURSE_DETAIL,
-                  AppScreen.MY,
-                  AppScreen.SETTINGS,
-                  AppScreen.ABOUT,
-                  AppScreen.BYKC_HOME,
-                  AppScreen.BYKC_COURSES,
-                  AppScreen.BYKC_DETAIL,
-                  AppScreen.BYKC_CHOSEN,
-                  AppScreen.BYKC_STATISTICS,
-                  AppScreen.CLASSROOM_QUERY,
-                  AppScreen.CGYY_HOME,
-                  AppScreen.CGYY_RESERVE_PICKER,
-                  AppScreen.CGYY_RESERVE_FORM,
-                  AppScreen.CGYY_ORDERS,
-                  AppScreen.CGYY_LOCK_CODE,
-                  AppScreen.EVALUATION,
-                  AppScreen.YGDK_HOME,
-                  AppScreen.YGDK_FORM,
-                  AppScreen.SPOC_ASSIGNMENTS,
-                  AppScreen.SPOC_ASSIGNMENT_DETAIL,
-                  AppScreen.JUDGE_ASSIGNMENTS,
-                  AppScreen.JUDGE_ASSIGNMENT_DETAIL,
-                  AppScreen.LIBBOOK_HOME,
-                  AppScreen.LIBBOOK_RESERVE,
-                  AppScreen.LIBBOOK_BOOKINGS,
-                  AppScreen.CARD,
-                  AppScreen.NETWORK,
-                  AppScreen.ZFW,
-                  AppScreen.ELECTRICITY,
-              )
-      ) {
+      if (currentScreen !in AppScreenGroups.bottomNavHidden) {
         BottomNavigation(
             currentTab = selectedBottomTab,
             onTabSelected = { tab ->
