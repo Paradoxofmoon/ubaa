@@ -35,7 +35,7 @@ import org.junit.Assume.assumeTrue
  * | 现象                                | 判定                                   |
  * |-----------------------------------|--------------------------------------|
  * | `STATUS=0`                        | 完全打通，Phase 1 继续                      |
- * | body 为空 / 仅 `\r\n`                | 鉴权可能 OK，但 signId 已过期，换一张课上实时二维码重试    |
+ * | body 为空 / 仅 `\r\n`                | 鉴权可能 OK，但二维码已过期（signId 无效 / timestamp 超时），换一张课上实时二维码重试 |
  * | `ERRCODE=110` / 「用户未登录」 / 302 SSO | **cookie 鉴权不通过 → 转方案 A（WebView 兜底）** |
  * | 其他 JSON 报错                        | 协议通了，按业务文案处理                         |
  *
@@ -44,13 +44,14 @@ import org.junit.Assume.assumeTrue
  * ```
  * # local.properties 里配置 testuser / testpasswd
  * $env:UBAA_REAL_SIGNIN_TEST="true"
- * $env:UBAA_REAL_QR_TEXT="app/course/stu_scan_sign.action?id=...&signId=..."
+ * # 实测教室大屏二维码（2026-12-18）：:8081 + courseSchedId + timestamp
+ * $env:UBAA_REAL_QR_TEXT="http://iclass.buaa.edu.cn:8081/app/course/stu_scan_sign.action?courseSchedId=2547463&timestamp=1797591086583"
  * .\gradlew.bat :shared:jvmTest --tests "*LocalQrSigninRealIntegrationTest*"
  * ```
  *
  * 二维码文本也可以放文件，用 `UBAA_REAL_QR_FILE` 指向（`zbarimg 图片` 的输出）。
  *
- * 合规：只提交本人现场扫到的教室真码；**写入请求只发一次，不重试**（signId 一次性，重试无意义且可能触发风控）。
+ * 合规：只提交本人现场扫到的教室真码；**写入请求只发一次，不重试**（二维码一次性/有时效，重试无意义且可能触发风控）。
  */
 class LocalQrSigninRealIntegrationTest {
   private val json = Json { ignoreUnknownKeys = true }
@@ -160,13 +161,27 @@ class LocalQrSigninRealIntegrationTest {
 
   // ===== Phase 0 专用最小实现（Phase 1 会把它们移进 IclassQrSigninProtocol） =====
 
-  /** 按交接包 §4.3：只取已知路径后缀 + 固定基址，追加 `id=<userId>`，保持原有参数顺序。 */
+  /**
+   * 把扫到的二维码文本转成要提交的 8346 网页接口 URL。
+   *
+   * 实测（2026-12-18 教室大屏二维码）文本形如：
+   * `http://iclass.buaa.edu.cn:8081/app/course/stu_scan_sign.action?courseSchedId=2547463&timestamp=1797591086583`
+   * 只取 `stu_scan_sign.action` 之后的路径与 query（丢弃二维码里的 scheme/host/port，防钓鱼），
+   * 拼到固定基址 [webBase] 后追加 `id=<本人userId>`，保持原有参数顺序；同时兼容旧的 `signId` 参数格式。
+   */
   private fun buildSubmitUrl(rawText: String, userId: String): String {
     val trimmed = rawText.trim()
     val index = trimmed.lowercase().indexOf(signPath)
     require(index >= 0) { "这不是签到二维码：未找到 $signPath" }
     val suffix = trimmed.substring(index)
-    require(suffix.contains("signId", ignoreCase = true)) { "二维码不完整：缺少 signId" }
+    val query = suffix.substringAfter('?', "")
+    val hasSignId = Regex("(^|&)signId=", RegexOption.IGNORE_CASE).containsMatchIn(query)
+    val hasCourseSchedId =
+        Regex("(^|&)courseSchedId=", RegexOption.IGNORE_CASE).containsMatchIn(query)
+    val hasTimestamp = Regex("(^|&)timestamp=", RegexOption.IGNORE_CASE).containsMatchIn(query)
+    require(hasSignId || (hasCourseSchedId && hasTimestamp)) {
+      "二维码不完整：需要 signId，或 courseSchedId + timestamp（实际 query=$query）"
+    }
     val separator = if (suffix.contains('?')) '&' else '?'
     return webBase + suffix + separator + "id=" + userId
   }
@@ -179,7 +194,10 @@ class LocalQrSigninRealIntegrationTest {
           }
           .getOrNull()
 
-  private fun maskSignId(url: String): String = url.replace(Regex("signId=[^&]*"), "signId=***")
+  /** 日志脱敏：签到码的时效参数（signId / timestamp）不写入日志。 */
+  private fun maskSignId(url: String): String =
+      url.replace(Regex("signId=[^&]*"), "signId=***")
+          .replace(Regex("timestamp=[^&]*"), "timestamp=***")
 
   // ===== 复用现有真实集成测试的登录/解析流程 =====
 
