@@ -17,6 +17,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -39,11 +40,6 @@ internal class LocalEvaluationServiceBackend : EvaluationServiceBackend {
   private val json = Json { ignoreUnknownKeys = true }
   private val activationMutex = Mutex()
   private var evaluationSessionActivated = false
-  private val emptyResponse =
-      EvaluationCoursesResponse(
-          courses = emptyList(),
-          progress = EvaluationProgress(0, 0, 0),
-      )
 
   internal fun clearCache() {
     evaluationSessionActivated = false
@@ -51,8 +47,13 @@ internal class LocalEvaluationServiceBackend : EvaluationServiceBackend {
 
   override suspend fun getAllEvaluations(): Result<EvaluationCoursesResponse> =
       runLocalEvaluationCall("评教列表加载失败，请稍后重试") {
+        // 会话激活失败不能伪装成"没有待评教课程"的空成功，必须让调用方走失败态。
         if (!activateEvaluationSession()) {
-          return@runLocalEvaluationCall emptyResponse
+          throw localBusinessApiException(
+              code = "evaluation_error",
+              defaultMessage = "评教列表加载失败，请稍后重试",
+              status = HttpStatusCode.ServiceUnavailable,
+          )
         }
 
         val tasks = fetchTasks()
@@ -114,6 +115,8 @@ internal class LocalEvaluationServiceBackend : EvaluationServiceBackend {
               message = failure.message ?: "评教服务暂时不可用，请稍后重试",
               courseName = course.kcmc,
           )
+        } catch (e: CancellationException) {
+          throw e
         } catch (e: Exception) {
           EvaluationResult(
               success = false,
@@ -122,6 +125,8 @@ internal class LocalEvaluationServiceBackend : EvaluationServiceBackend {
           )
         }
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: LocalEvaluationAuthenticationException) {
       clearCache()
       val failure = resolveLocalBusinessAuthenticationFailure("evaluation_error")
@@ -175,71 +180,57 @@ internal class LocalEvaluationServiceBackend : EvaluationServiceBackend {
         activated
       } catch (e: LocalEvaluationAuthenticationException) {
         throw e
+      } catch (e: CancellationException) {
+        throw e
       } catch (_: Exception) {
         false
       }
     }
   }
 
+  /** 拉取评教任务列表；网络/解析/业务异常向上抛出，由 [runLocalEvaluationCall] 转成可见失败。 */
   private suspend fun fetchTasks(): List<LocalEvaluationTask> {
-    return try {
-      val authSession =
-          LocalAuthSessionStore.get() ?: throw LocalEvaluationAuthenticationException()
-      val response =
-          LocalUpstreamClientProvider.shared().get(
-              localUpstreamUrl(
-                  "https://spoc.buaa.edu.cn/pjxt/personnelEvaluation/listObtainPersonnelEvaluationTasks"
-              )
-          ) {
-            parameter("yhdm", authSession.user.schoolid.ifBlank { authSession.username })
-            parameter("pageNum", "1")
-            parameter("pageSize", "10")
-          }
-      decodeEnvelope<LocalEvaluationPage<LocalEvaluationTask>>(response).result?.list.orEmpty()
-    } catch (e: LocalEvaluationAuthenticationException) {
-      throw e
-    } catch (_: Exception) {
-      emptyList()
-    }
+    val authSession = LocalAuthSessionStore.get() ?: throw LocalEvaluationAuthenticationException()
+    val response =
+        LocalUpstreamClientProvider.shared().get(
+            localUpstreamUrl(
+                "https://spoc.buaa.edu.cn/pjxt/personnelEvaluation/listObtainPersonnelEvaluationTasks"
+            )
+        ) {
+          parameter("yhdm", authSession.user.schoolid.ifBlank { authSession.username })
+          parameter("pageNum", "1")
+          parameter("pageSize", "10")
+        }
+    return decodeEnvelope<LocalEvaluationPage<LocalEvaluationTask>>(response).result?.list.orEmpty()
   }
 
+  /** 拉取任务下问卷列表；异常向上抛出，避免失败被伪装成空列表。 */
   private suspend fun fetchQuestionnaires(rwid: String): List<LocalEvaluationQuestionnaire> {
-    return try {
-      val response =
-          LocalUpstreamClientProvider.shared().get(
-              localUpstreamUrl(
-                  "https://spoc.buaa.edu.cn/pjxt/evaluationMethodSix/getQuestionnaireListToTask"
-              )
-          ) {
-            parameter("rwid", rwid)
-          }
-      decodeEnvelope<List<LocalEvaluationQuestionnaire>>(response).result.orEmpty()
-    } catch (e: LocalEvaluationAuthenticationException) {
-      throw e
-    } catch (_: Exception) {
-      emptyList()
-    }
+    val response =
+        LocalUpstreamClientProvider.shared().get(
+            localUpstreamUrl(
+                "https://spoc.buaa.edu.cn/pjxt/evaluationMethodSix/getQuestionnaireListToTask"
+            )
+        ) {
+          parameter("rwid", rwid)
+        }
+    return decodeEnvelope<List<LocalEvaluationQuestionnaire>>(response).result.orEmpty()
   }
 
+  /** 拉取问卷下待评课程；异常向上抛出，避免失败被伪装成空列表。 */
   private suspend fun fetchCourses(
       rwid: String,
       wjid: String,
   ): List<JsonObject> {
-    return try {
-      val response =
-          LocalUpstreamClientProvider.shared().get(
-              localUpstreamUrl(
-                  "https://spoc.buaa.edu.cn/pjxt/evaluationMethodSix/getRequiredReviewsData"
-              )
-          ) {
-            parameter("wjid", wjid)
-          }
-      decodeEnvelope<List<JsonObject>>(response).result.orEmpty()
-    } catch (e: LocalEvaluationAuthenticationException) {
-      throw e
-    } catch (_: Exception) {
-      emptyList()
-    }
+    val response =
+        LocalUpstreamClientProvider.shared().get(
+            localUpstreamUrl(
+                "https://spoc.buaa.edu.cn/pjxt/evaluationMethodSix/getRequiredReviewsData"
+            )
+        ) {
+          parameter("wjid", wjid)
+        }
+    return decodeEnvelope<List<JsonObject>>(response).result.orEmpty()
   }
 
   private suspend fun reviseQuestionnairePattern(rwid: String, wjid: String, msid: String = "1") {
@@ -261,6 +252,8 @@ internal class LocalEvaluationServiceBackend : EvaluationServiceBackend {
             )
           }
       decodeEnvelope<JsonElement>(response)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: LocalEvaluationAuthenticationException) {
       throw e
     } catch (_: Exception) {
@@ -300,6 +293,8 @@ internal class LocalEvaluationServiceBackend : EvaluationServiceBackend {
             parameter("yxdm", "")
           }
       decodeEnvelope<List<JsonObject>>(response).result?.firstOrNull()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: LocalEvaluationAuthenticationException) {
       throw e
     } catch (_: Exception) {
@@ -328,6 +323,8 @@ internal class LocalEvaluationServiceBackend : EvaluationServiceBackend {
             )
           }
       decodeEnvelope<JsonElement>(response)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: LocalEvaluationAuthenticationException) {
       throw e
     } catch (_: Exception) {
@@ -433,6 +430,8 @@ internal class LocalEvaluationServiceBackend : EvaluationServiceBackend {
 
     return try {
       Result.success(block())
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: LocalEvaluationAuthenticationException) {
       clearCache()
       Result.failure(resolveLocalBusinessAuthenticationFailure("evaluation_error"))
