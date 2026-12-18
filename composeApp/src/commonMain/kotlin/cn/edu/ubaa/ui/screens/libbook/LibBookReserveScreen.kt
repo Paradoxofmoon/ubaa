@@ -187,17 +187,18 @@ fun LibBookReserveScreen(viewModel: LibBookViewModel, onSubmitSuccess: () -> Uni
               item {
                 SectionTitle("分区")
                 when {
-                  uiState.isAreasLoading -> InlineLoading("正在加载分区...")
-                  uiState.areasError != null ->
+                  uiState.areas.isLoading || uiState.areas.isRefreshing ->
+                      InlineLoading("正在加载分区...")
+                  uiState.areas.error != null ->
                       LibBookInlineError(
-                          uiState.areasError,
+                          uiState.areas.error,
                           onRetry = viewModel::refreshReserveData,
                       )
-                  uiState.areas.isEmpty() ->
+                  uiState.areas.data.isNullOrEmpty() ->
                       Text("当前楼层暂无可预约分区", color = MaterialTheme.colorScheme.onSurfaceVariant)
                   else ->
                       LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(uiState.areas) { area ->
+                        items(uiState.areas.data.orEmpty()) { area ->
                           FilterChip(
                               selected = area.id == uiState.selectedAreaId,
                               onClick = { viewModel.selectArea(area.id) },
@@ -227,15 +228,16 @@ fun LibBookReserveScreen(viewModel: LibBookViewModel, onSubmitSuccess: () -> Uni
               }
 
               item {
-                val visibleSeats = visibleLibBookSeats(uiState.seats)
+                val visibleSeats = visibleLibBookSeats(uiState.seats.data.orEmpty())
                 when {
-                  uiState.isSeatsLoading -> InlineLoading("正在加载座位...")
-                  uiState.seatsError != null ->
+                  uiState.seats.isLoading || uiState.seats.isRefreshing ->
+                      InlineLoading("正在加载座位...")
+                  uiState.seats.error != null ->
                       LibBookInlineError(
-                          uiState.seatsError,
+                          uiState.seats.error,
                           onRetry = viewModel::refreshReserveData,
                       )
-                  uiState.seats.isEmpty() ->
+                  uiState.seats.data.isNullOrEmpty() ->
                       Text("当前分区暂无座位数据", color = MaterialTheme.colorScheme.onSurfaceVariant)
                   visibleSeats.isEmpty() ->
                       Text("当前分区暂无可预约座位", color = MaterialTheme.colorScheme.onSurfaceVariant)

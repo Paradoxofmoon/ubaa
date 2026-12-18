@@ -40,31 +40,34 @@ fun GradeScreen(viewModel: GradeViewModel) {
   val uiState by viewModel.uiState.collectAsState()
   val pullRefreshState =
       rememberPullRefreshState(
-          refreshing = uiState.isRefreshing,
+          refreshing = uiState.gradeData.isRefreshing,
           onRefresh = { viewModel.ensureLoaded(forceRefresh = true) },
       )
 
   Box(modifier = Modifier.fillMaxSize().pullRefresh(pullRefreshState)) {
     when {
-      uiState.isLoading -> {
+      uiState.gradeData.isLoading -> {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           CircularProgressIndicator()
         }
       }
-      uiState.error != null -> {
+      uiState.gradeData.error != null -> {
         Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-          Text(text = "加载失败: ${uiState.error}", color = MaterialTheme.colorScheme.error)
+          Text(
+              text = "加载失败: ${uiState.gradeData.error}",
+              color = MaterialTheme.colorScheme.error,
+          )
         }
       }
-      uiState.gradeData != null ->
+      uiState.gradeData.data != null ->
           GradeList(
-              grades = uiState.gradeData!!.grades,
+              grades = uiState.gradeData.data!!.grades,
               allGrades = uiState.termGrades.values.flatMap { it.grades },
               isSummaryLoading = uiState.isSummaryLoading,
           )
     }
     PullRefreshIndicator(
-        refreshing = uiState.isRefreshing,
+        refreshing = uiState.gradeData.isRefreshing,
         state = pullRefreshState,
         modifier = Modifier.align(Alignment.TopCenter),
     )
