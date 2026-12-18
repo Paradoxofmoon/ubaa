@@ -27,6 +27,16 @@ internal object LocalCookieStore {
 
   private val json = Json { ignoreUnknownKeys = true }
 
+  /**
+   * 全进程共享的 cookie 存储锁。
+   *
+   * 同一个模式下可能同时存在多个 [PersistentLocalCookieStorage] 实例（共享 client、每次新建的 no-redirect client、 各后端自建的 client
+   * 等）。cookie 的「读-改-写」必须由同一把锁串行化，否则两个实例并发写入时会互相覆盖、丢登录态。
+   */
+  private val mutex = Mutex()
+
+  internal suspend fun <T> withCookieLock(block: suspend () -> T): T = mutex.withLock { block() }
+
   fun storage(
       mode: ConnectionMode = ConnectionRuntime.currentMode() ?: ConnectionMode.DIRECT
   ): PersistentLocalCookieStorage = PersistentLocalCookieStorage(mode)
@@ -121,10 +131,8 @@ fun buildBuaaEduCnDomainCookies(): List<Pair<String, String>> {
 }
 
 internal class PersistentLocalCookieStorage(private val mode: ConnectionMode) : CookiesStorage {
-  private val mutex = Mutex()
-
   override suspend fun addCookie(requestUrl: Url, cookie: Cookie) {
-    mutex.withLock {
+    LocalCookieStore.withCookieLock {
       val records = LocalCookieStore.load(mode)
       val normalized =
           cookie.copy(
@@ -141,7 +149,7 @@ internal class PersistentLocalCookieStorage(private val mode: ConnectionMode) : 
   }
 
   override suspend fun get(requestUrl: Url): List<Cookie> =
-      mutex.withLock {
+      LocalCookieStore.withCookieLock {
         val now = nowMillis()
         val records = LocalCookieStore.load(mode)
         val active = mutableListOf<StoredCookieRecord>()
@@ -163,7 +171,7 @@ internal class PersistentLocalCookieStorage(private val mode: ConnectionMode) : 
       }
 
   suspend fun clear() {
-    mutex.withLock { LocalCookieStore.clear(mode) }
+    LocalCookieStore.withCookieLock { LocalCookieStore.clear(mode) }
   }
 
   override fun close() = Unit

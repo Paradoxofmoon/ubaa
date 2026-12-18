@@ -48,8 +48,14 @@ object LocalAuthSessionStore {
   }
 
   fun get(): LocalAuthSession? {
-    val stored = settings.getStringOrNull(ModeScopedSessionStore.scopedKey(KEY_LOCAL_AUTH_SESSION))
-    return stored?.let { json.decodeFromString<LocalAuthSession>(it) }
+    val key = ModeScopedSessionStore.scopedKey(KEY_LOCAL_AUTH_SESSION)
+    val stored = settings.getStringOrNull(key) ?: return null
+    return runCatching { json.decodeFromString<LocalAuthSession>(stored) }
+        .getOrElse {
+          // 本地会话数据损坏（旧版本结构、手工写入等）时清理并视为未登录，避免启动/请求时直接抛出崩溃。
+          settings.remove(key)
+          null
+        }
   }
 
   fun clear() {
@@ -90,7 +96,8 @@ internal suspend fun validateLocalConnectionSession(): LocalConnectionSessionVal
   }
 
   val body = response.bodyAsText()
-  platformLog("LOGIN", "validate body=${body.take(200)}")
+  // 响应体包含姓名/学号等个人信息，日志只记录长度，不记录正文。
+  platformLog("LOGIN", "validate bodyLen=${body.length}")
   if (!body.trimStart().startsWith("{")) {
     return LocalConnectionSessionValidationState.Invalid
   }

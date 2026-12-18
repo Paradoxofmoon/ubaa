@@ -7,6 +7,7 @@ import com.russhwolf.settings.MapSettings
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class LocalAuthSessionStoreTest {
   @BeforeTest
@@ -46,5 +47,18 @@ class LocalAuthSessionStoreTest {
     ConnectionModeStore.save(ConnectionMode.WEBVPN)
     assertEquals("22374444", LocalAuthSessionStore.get()?.username)
     assertEquals("Vpn User", LocalAuthSessionStore.get()?.user?.name)
+  }
+
+  @Test
+  fun `corrupted stored session is treated as logged out and removed`() {
+    ConnectionModeStore.save(ConnectionMode.DIRECT)
+    val key = ModeScopedSessionStore.scopedKey("local_auth_session")
+    LocalAuthSessionStore.settings.putString(key, "{not-valid-json")
+
+    assertNull(LocalAuthSessionStore.get(), "corrupted session data must not throw")
+    assertNull(
+        LocalAuthSessionStore.settings.getStringOrNull(key),
+        "corrupted session record should be cleaned up",
+    )
   }
 }

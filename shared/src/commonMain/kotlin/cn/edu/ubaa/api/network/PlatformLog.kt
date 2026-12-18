@@ -5,3 +5,7 @@ var platformLogEnabled: Boolean = true
 
 /** 平台日志输出。Android 走 Log.d，JVM 走 println。 */
 expect fun platformLog(tag: String, message: String)
+
+/** 日志脱敏：去掉 URL 的 query 与 fragment，避免 ticket、sessionId、token 等凭证进入日志。 */
+internal fun redactUrlForLog(url: String?): String? =
+    url?.substringBefore('#')?.substringBefore('?')

@@ -541,7 +541,8 @@ internal class LocalZfwApiBackend : ZfwApiBackend {
         }
 
     val body = response.bodyAsText()
-    platformLog("ZFW", "validateUser: status=${response.status}, body=${body.take(200)}")
+    // 响应体可能含个人登录信息，日志只记录状态与长度。
+    platformLog("ZFW", "validateUser: status=${response.status}, bodyLen=${body.length}")
     if (response.status != HttpStatusCode.OK) {
       throw localBusinessApiException(
           "zfw_validate_error",

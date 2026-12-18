@@ -10,6 +10,7 @@ import cn.edu.ubaa.api.auth.SessionStatusResponse
 import cn.edu.ubaa.api.auth.toUserFacingApiException
 import cn.edu.ubaa.api.auth.userFacingMessageForCode
 import cn.edu.ubaa.api.network.platformLog
+import cn.edu.ubaa.api.network.redactUrlForLog
 import cn.edu.ubaa.model.dto.CaptchaInfo
 import cn.edu.ubaa.model.dto.LoginPreloadResponse
 import cn.edu.ubaa.model.dto.LoginRequest
@@ -145,9 +146,10 @@ internal class LocalAuthServiceBackend : AuthServiceBackend {
             }
         val submitResponse =
             noRedirectClient.post(loginUrl()) { setBody(FormDataContent(parameters)) }
+        // Location 可能带 CAS ticket（一次性凭证），日志只保留主机+路径，不记录 query 与响应正文。
         platformLog(
             "LOGIN",
-            "CAS post: status=${submitResponse.status} location=${submitResponse.headers[HttpHeaders.Location]} body=${runCatching { submitResponse.bodyAsText() }.getOrNull()?.take(120)}",
+            "CAS post: status=${submitResponse.status} location=${redactUrlForLog(submitResponse.headers[HttpHeaders.Location])}",
         )
         followRedirectsAndCheckError(submitResponse, noRedirectClient)
         val activateStatus = activateUcLogin()
@@ -295,7 +297,8 @@ internal class LocalAuthServiceBackend : AuthServiceBackend {
       url = upgradeBuaaHttps(resolveRedirectUrl(response.call.request.url, location))
       hops++
     }
-    return "status=$lastStatus hops=$hops url=$url"
+    // 跳转链中的 URL 可能带 ticket / service 参数，只记录主机与路径。
+    return "status=$lastStatus hops=$hops url=${redactUrlForLog(url)}"
   }
 
   /** buaa.edu.cn 域内把 http 升级为 https，避免 Secure cookie 在重定向链上丢失。 */

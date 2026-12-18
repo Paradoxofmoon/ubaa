@@ -6,6 +6,7 @@ import cn.edu.ubaa.api.auth.toUserFacingApiException
 import cn.edu.ubaa.api.feature.BusApi
 import cn.edu.ubaa.api.feature.BusApiBackend
 import cn.edu.ubaa.api.network.platformLog
+import cn.edu.ubaa.api.network.redactUrlForLog
 import cn.edu.ubaa.model.dto.BusBuyResultDto
 import cn.edu.ubaa.model.dto.BusIndexPageDto
 import cn.edu.ubaa.model.dto.BusSessionUserDto
@@ -302,11 +303,15 @@ internal class LocalBusApiBackend : BusApiBackend {
             }
         val location = response.headers[HttpHeaders.Location]
         if (location.isNullOrBlank()) {
-          platformLog("BUS", "CAS final status=${response.status} url=${response.call.request.url}")
+          // 跳转链 URL 可能带 ticket，日志只保留主机+路径。
+          platformLog(
+              "BUS",
+              "CAS final status=${response.status} url=${redactUrlForLog(response.call.request.url.toString())}",
+          )
           return hasBeihang2(LocalCookieStore.storage(ConnectionMode.DIRECT))
         }
         url = resolveBusRedirect(response.call.request.url.toString(), location)
-        platformLog("BUS", "CAS step=$steps status=${response.status} -> $url")
+        platformLog("BUS", "CAS step=$steps status=${response.status} -> ${redactUrlForLog(url)}")
       }
       return false
     } catch (e: Exception) {

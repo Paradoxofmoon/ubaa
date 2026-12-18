@@ -109,15 +109,15 @@ internal class LocalCardApiBackend : CardApiBackend {
       if (itemId.isBlank()) {
         throw ApiCallException("未找到校园卡充值缴费项", HttpStatusCode.BadGateway, "card_error")
       }
-      // 2. 获取实名信息（学号 + 姓名）
+      // 2. 获取实名信息（学号 + 姓名）——属于个人敏感信息，不写入日志
       val (stuNo, realName) = fetchFeeInfo()
-      platformLog("CR", "实名信息: $stuNo/$realName")
+      platformLog("CR", "实名信息获取完成: hasStuNo=${stuNo.isNotBlank()} hasRealName=${realName.isNotBlank()}")
       if (stuNo.isBlank() || realName.isBlank()) {
         throw ApiCallException("获取校园卡实名信息失败", HttpStatusCode.BadGateway, "card_error")
       }
       // 3. 创建交易订单，拿到收银台交易号 + 收银台地址
       val (transactionId, cashierUrl) = createTransaction(amount, itemId, stuNo, realName)
-      platformLog("CR", "交易创建完成: $transactionId  cashierUrl=$cashierUrl")
+      platformLog("CR", "交易创建完成: hasTransactionId=${transactionId.isNotBlank()}")
 
       // 服务端有时返回 `pass.cc-pay.cn/login?backUrl=<cashier>`（会话未就绪时的形态），
       // 必须先解析成真正的 cashier 地址，否则隐藏 WebView 会一直停在登录页、scheme 永不触发。
@@ -128,10 +128,11 @@ internal class LocalCardApiBackend : CardApiBackend {
               .split("; ")
               .filter { it.isNotBlank() }
               .map { it.substringBefore('=') }
+      // 收银台地址含交易号，cookie 名称也属于会话元数据：日志只记录长度/数量。
       platformLog(
           "CR",
-          "收银台解析: raw=${cashierUrl.take(120)} -> ${resolvedCashierUrl.take(120)}；" +
-              "cc-pay cookie 数=${cookieNames.size} names=$cookieNames",
+          "收银台解析: rawLen=${cashierUrl.length} resolvedLen=${resolvedCashierUrl.length}；" +
+              "cc-pay cookie 数=${cookieNames.size}",
       )
       // 返回收银台地址，用隐藏 WebView 加载真实收银台页并注入 JS 自动点支付方式唤起支付 App。
       // 不在 API 层调 initiatePay（避免把支付方式锁定在订单上）。
@@ -176,7 +177,7 @@ internal class LocalCardApiBackend : CardApiBackend {
           header(HttpHeaders.Accept, "application/json")
         }
     val body = response.bodyAsText()
-    platformLog("CR", "fetchRechargeItemId: status=${response.status} body=${body.take(300)}")
+    platformLog("CR", "fetchRechargeItemId: status=${response.status} bodyLen=${body.length}")
     checkCcpaySession(response, body)
     val root = json.parseToJsonElement(body).jsonObject
     // data 可能是 { data: [ ... ] } 或直接是数组
@@ -187,7 +188,7 @@ internal class LocalCardApiBackend : CardApiBackend {
           else -> dataNode
         }
     if (items !is JsonArray) {
-      platformLog("CR", "payment_items 结构异常: ${body.take(120)}")
+      platformLog("CR", "payment_items 结构异常: bodyLen=${body.length}")
       return ""
     }
     for (item in items) {
@@ -218,7 +219,7 @@ internal class LocalCardApiBackend : CardApiBackend {
           header(HttpHeaders.Referrer, "https://cashier.cc-pay.cn/cashier?id=")
         }
     val body = response.bodyAsText()
-    platformLog("CR", "fetchPayWays: status=${response.status} body=${body.take(500)}")
+    platformLog("CR", "fetchPayWays: status=${response.status} bodyLen=${body.length}")
     checkCcpaySession(response, body)
     val root = json.parseToJsonElement(body).jsonObject
     val data = root["data"].safeObject() ?: return emptyList()
@@ -269,7 +270,8 @@ internal class LocalCardApiBackend : CardApiBackend {
           header(HttpHeaders.Accept, "application/json")
         }
     val body = response.bodyAsText()
-    platformLog("CR", "fetchFeeInfo: status=${response.status} body=${body.take(200)}")
+    // 响应体含学号与姓名，不写入日志。
+    platformLog("CR", "fetchFeeInfo: status=${response.status} bodyLen=${body.length}")
     checkCcpaySession(response, body)
     val data = json.parseToJsonElement(body).jsonObject["data"].safeObject()
     val stuNo = data?.get("stuNo")?.jsonPrimitive?.contentOrNull ?: ""
@@ -318,7 +320,8 @@ internal class LocalCardApiBackend : CardApiBackend {
           )
         }
     val body = response.bodyAsText()
-    platformLog("CR", "createTransaction: status=${response.status} body=${body.take(600)}")
+    // 响应体含收银台地址/交易号，不写入日志。
+    platformLog("CR", "createTransaction: status=${response.status} bodyLen=${body.length}")
     checkCcpaySession(response, body)
     val jsonBody = json.parseToJsonElement(body).jsonObject
     val msg = jsonBody["message"]?.jsonPrimitive?.contentOrNull
@@ -334,7 +337,7 @@ internal class LocalCardApiBackend : CardApiBackend {
     // 交易号在 data.cashierUrl 的 ?id= 里（与 data.id 账单ID 不同）
     val cashierUrl = data["cashierUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
     val transactionId = extractCashierTransactionId(cashierUrl)
-    platformLog("CR", "cashierUrl=$cashierUrl -> transactionId=$transactionId")
+    platformLog("CR", "收银台地址解析完成: hasTransactionId=${transactionId.isNotBlank()}")
     if (transactionId.isBlank()) {
       throw ApiCallException("创建充值订单失败：未返回收银台地址", HttpStatusCode.BadGateway, "card_error")
     }
@@ -369,7 +372,8 @@ internal class LocalCardApiBackend : CardApiBackend {
           header(HttpHeaders.Referrer, "https://cashier.cc-pay.cn/cashier?id=$transactionId")
         }
     val body = response.bodyAsText()
-    platformLog("CR", "initiatePay: status=${response.status} body=${body.take(400)}")
+    // 响应体含支付跳转地址/二维码，不写入日志。
+    platformLog("CR", "initiatePay: status=${response.status} bodyLen=${body.length}")
     checkCcpaySession(response, body)
     val data =
         json.parseToJsonElement(body).jsonObject["data"].safeObject() ?: return CardRechargeResult()
