@@ -1,5 +1,6 @@
 package cn.edu.ubaa.api
 
+import cn.edu.ubaa.api.auth.ApiCallException
 import cn.edu.ubaa.api.core.DefaultApiFactory
 import cn.edu.ubaa.api.feature.SigninApi
 import cn.edu.ubaa.api.local.LocalAuthSession
@@ -11,6 +12,7 @@ import cn.edu.ubaa.model.dto.UserData
 import com.russhwolf.settings.MapSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.http.ContentType
@@ -22,8 +24,13 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -634,6 +641,425 @@ class LocalSigninApiBackendTest {
         "signin submit should use iclass 8347 app path (no /eschool) in webvpn mode",
     )
   }
+
+  @Test
+  fun `today classes http error is reported as failure after one relogin retry`() = runTest {
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    var loginRequests = 0
+    var classRequests = 0
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" -> {
+          loginRequests++
+          respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
+        }
+        request.url.encodedPath == "/app/course/get_stu_course_sched.action" -> {
+          classRequests++
+          respond(
+              content = ByteReadChannel("server error"),
+              status = HttpStatusCode.InternalServerError,
+          )
+        }
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
+    useMockUpstream(engine)
+
+    val result = SigninApi().getTodayClasses()
+
+    assertTrue(result.isFailure, "HTTP 500 must not be reported as an empty success")
+    val error = assertIs<ApiCallException>(result.exceptionOrNull())
+    assertEquals("signin_load_failed", error.code)
+    assertEquals("签到信息加载失败，请稍后重试", error.message)
+    assertEquals(2, classRequests, "should retry the classes request once after relogin")
+    assertEquals(2, loginRequests, "should relogin once before the retry")
+  }
+
+  @Test
+  fun `today classes malformed json is reported as failure after one relogin retry`() = runTest {
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    var loginRequests = 0
+    var classRequests = 0
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" -> {
+          loginRequests++
+          respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
+        }
+        request.url.encodedPath == "/app/course/get_stu_course_sched.action" -> {
+          classRequests++
+          respond(
+              content = ByteReadChannel("<html>统一身份认证</html>"),
+              status = HttpStatusCode.OK,
+              headers = headersOf(HttpHeaders.ContentType, ContentType.Text.Html.toString()),
+          )
+        }
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
+    useMockUpstream(engine)
+
+    val result = SigninApi().getTodayClasses()
+
+    assertTrue(result.isFailure, "non-JSON body must not be reported as an empty success")
+    val error = assertIs<ApiCallException>(result.exceptionOrNull())
+    assertEquals("signin_load_failed", error.code)
+    assertEquals(2, classRequests)
+    assertEquals(2, loginRequests)
+  }
+
+  @Test
+  fun `today classes network exception is reported as failure`() = runTest {
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    var classRequests = 0
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" ->
+            respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
+        request.url.encodedPath == "/app/course/get_stu_course_sched.action" -> {
+          classRequests++
+          throw IllegalStateException("network down")
+        }
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
+    useMockUpstream(engine)
+
+    val result = SigninApi().getTodayClasses()
+
+    assertTrue(result.isFailure, "network exception must not be reported as an empty success")
+    val error = assertIs<ApiCallException>(result.exceptionOrNull())
+    assertEquals("signin_load_failed", error.code)
+    assertEquals(2, classRequests)
+  }
+
+  @Test
+  fun `today classes status 2 returns empty list success without relogin`() = runTest {
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    var loginRequests = 0
+    var classRequests = 0
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" -> {
+          loginRequests++
+          respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
+        }
+        request.url.encodedPath == "/app/course/get_stu_course_sched.action" -> {
+          classRequests++
+          respondJson("""{"STATUS":2,"ERRMSG":"当前没有签到课程"}""")
+        }
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
+    useMockUpstream(engine)
+
+    val result = SigninApi().getTodayClasses()
+
+    assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
+    assertEquals(emptyList(), result.getOrNull()?.data)
+    assertEquals(1, classRequests, "STATUS=2 is a normal empty result and must not retry")
+    assertEquals(1, loginRequests)
+  }
+
+  @Test
+  fun `today classes retries once after relogin and succeeds with new session`() = runTest {
+    val expectedDate = currentSigninDate()
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    var loginRequests = 0
+    var classRequests = 0
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" -> {
+          loginRequests++
+          respondJson(
+              """{"STATUS":0,"result":{"id":"user-1","sessionId":"session-$loginRequests"}}"""
+          )
+        }
+        request.url.encodedPath == "/app/course/get_stu_course_sched.action" -> {
+          classRequests++
+          if (classRequests == 1) {
+            assertEquals("session-1", request.headers["sessionId"])
+            respondJson("""{"STATUS":1,"ERRMSG":"请重新登录"}""")
+          } else {
+            assertEquals("session-2", request.headers["sessionId"])
+            respondJson(
+                """
+                {
+                  "STATUS": 0,
+                  "result": [
+                    {
+                      "id": "course-1",
+                      "courseName": "软件工程",
+                      "classBeginTime": "08:00",
+                      "classEndTime": "09:40",
+                      "signStatus": 0
+                    }
+                  ]
+                }
+                """
+                    .trimIndent()
+            )
+          }
+        }
+        else -> error("Unexpected url: ${request.url} date=$expectedDate")
+      }
+    }
+    useMockUpstream(engine)
+
+    val result = SigninApi().getTodayClasses()
+
+    assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
+    assertEquals("course-1", result.getOrNull()?.data?.singleOrNull()?.courseId)
+    assertEquals(2, classRequests)
+    assertEquals(2, loginRequests)
+  }
+
+  @Test
+  fun `today classes still failing after one relogin retry is reported as failure`() = runTest {
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    var loginRequests = 0
+    var classRequests = 0
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" -> {
+          loginRequests++
+          respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
+        }
+        request.url.encodedPath == "/app/course/get_stu_course_sched.action" -> {
+          classRequests++
+          respondJson("""{"STATUS":1,"ERRMSG":"请重新登录"}""")
+        }
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
+    useMockUpstream(engine)
+
+    val result = SigninApi().getTodayClasses()
+
+    assertTrue(result.isFailure)
+    val error = assertIs<ApiCallException>(result.exceptionOrNull())
+    assertEquals("signin_load_failed", error.code)
+    assertEquals("签到信息加载失败，请稍后重试", error.message)
+    assertEquals(2, classRequests, "must retry only once")
+    assertEquals(2, loginRequests, "must relogin only once")
+  }
+
+  @Test
+  fun `today classes login failure is reported as failure without calling classes`() = runTest {
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    var loginRequests = 0
+    var classRequests = 0
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" -> {
+          loginRequests++
+          respondJson("""{"STATUS":1,"ERRMSG":"用户不存在"}""")
+        }
+        request.url.encodedPath == "/app/course/get_stu_course_sched.action" -> {
+          classRequests++
+          respondJson("""{"STATUS":0,"result":[]}""")
+        }
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
+    useMockUpstream(engine)
+
+    val result = SigninApi().getTodayClasses()
+
+    assertTrue(result.isFailure, "iclass login failure must not be reported as an empty success")
+    val error = assertIs<ApiCallException>(result.exceptionOrNull())
+    assertEquals("signin_load_failed", error.code)
+    assertEquals(0, classRequests)
+    assertEquals(2, loginRequests, "should retry the iclass login once before giving up")
+  }
+
+  @Test
+  fun `concurrent today classes calls share a single iclass login`() = runTest {
+    val expectedDate = currentSigninDate()
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    var loginRequests = 0
+    var classRequests = 0
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" -> {
+          loginRequests++
+          // 让第一个协程在登录请求上挂起，制造第二个协程进入的并发窗口。
+          delay(50)
+          respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
+        }
+        request.url.encodedPath == "/app/course/get_stu_course_sched.action" -> {
+          classRequests++
+          respondJson(
+              """{"STATUS":0,"result":[{"id":"course-1","courseName":"软件工程","classBeginTime":"08:00","classEndTime":"09:40","signStatus":0}]}"""
+          )
+        }
+        else -> error("Unexpected url: ${request.url} date=$expectedDate")
+      }
+    }
+    useMockUpstream(engine)
+
+    val api = SigninApi()
+    val first = async { api.getTodayClasses() }
+    val second = async { api.getTodayClasses() }
+    val results = listOf(first.await(), second.await())
+
+    assertTrue(results.all { it.isSuccess }, results.map { it.exceptionOrNull()?.message }.toString())
+    assertEquals(1, loginRequests, "concurrent callers must share a single iclass login")
+    assertEquals(2, classRequests)
+  }
+
+  @Test
+  fun `today classes cancellation is rethrown instead of becoming a failure result`() = runTest {
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" ->
+            respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
+        request.url.encodedPath == "/app/course/get_stu_course_sched.action" ->
+            throw CancellationException("cancelled by caller")
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
+    useMockUpstream(engine)
+
+    assertFailsWith<CancellationException> { SigninApi().getTodayClasses() }
+  }
+
+  private fun MockRequestHandleScope.respondJson(
+      body: String,
+      status: HttpStatusCode = HttpStatusCode.OK,
+  ) =
+      respond(
+          content = ByteReadChannel(body),
+          status = status,
+          headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+      )
 
   private fun useMockUpstream(engine: MockEngine) {
     LocalUpstreamClientProvider.clientFactory = { followRedirects ->

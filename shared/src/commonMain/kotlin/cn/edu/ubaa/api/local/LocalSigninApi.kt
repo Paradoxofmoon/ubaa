@@ -4,6 +4,8 @@ import cn.edu.ubaa.api.ConnectionMode
 import cn.edu.ubaa.api.ConnectionRuntime
 import cn.edu.ubaa.api.SIGNIN_LOGIN_REDIRECT_LIMIT
 import cn.edu.ubaa.api.SIGNIN_MY_CENTER_URL
+import cn.edu.ubaa.api.auth.ApiCallException
+import cn.edu.ubaa.api.auth.userFacingMessageForCode
 import cn.edu.ubaa.api.extractSigninLoginNameFromUrl
 import cn.edu.ubaa.api.feature.SigninApiBackend
 import cn.edu.ubaa.api.resolveSigninRedirectUrl
@@ -19,16 +21,18 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -64,6 +68,16 @@ internal class LocalSigninApiBackend : SigninApiBackend {
     return status == "0" || status == "200" || status == "success"
   }
 
+  /**
+   * 拉取今日签到课堂。
+   *
+   * 失败必须对调用方可见（返回 [Result.failure]，而不是伪装成"今日没有课"的空列表成功）：
+   * - 未登录：沿用 [localUnauthenticatedApiException]；
+   * - iclass 登录失败 / HTTP 非 200 / 网络异常 / 响应无法解析：失败；
+   * - iclass 业务状态非成功（STATUS 既不是 0/200/success，也不是 2）：先作废会话并重新登录一次再重试， 仍失败则失败；
+   * - STATUS=2 表示当前没有签到课程：按成功返回空列表；
+   * - 取消异常（CancellationException）照常向上抛出，不伪装成失败结果。
+   */
   override suspend fun getTodayClasses(): Result<SigninStatusResponse> {
     return getTodayClasses(allowRetry = true)
   }
@@ -71,39 +85,110 @@ internal class LocalSigninApiBackend : SigninApiBackend {
   private suspend fun getTodayClasses(allowRetry: Boolean): Result<SigninStatusResponse> {
     val authSession =
         LocalAuthSessionStore.get() ?: return Result.failure(localUnauthenticatedApiException())
-    val signinSession = runCatching { currentSession(authSession.studentId()) }.getOrNull()
-    if (signinSession == null) {
-      return Result.success(SigninStatusResponse(code = 200, message = "获取成功"))
-    }
+    val signinSession =
+        try {
+          currentSession(authSession.studentId())
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          null
+        }
+            ?: return retryTodayClassesOrFail(authSession, allowRetry)
 
     return try {
-      val response =
-          LocalUpstreamClientProvider.shared().get(
-              localUpstreamUrl(
-                  "https://iclass.buaa.edu.cn:8347/app/course/get_stu_course_sched.action"
-              )
-          ) {
-            header("sessionId", signinSession.sessionId)
-            parameter("id", signinSession.userId)
-            parameter("dateStr", currentSigninDate())
-          }
-      if (response.status != HttpStatusCode.OK) {
-        return Result.success(SigninStatusResponse(code = 200, message = "获取成功"))
-      }
-      val payload = json.parseToJsonElement(response.bodyAsText()).jsonObject
-      if (payload.containsKey("STATUS") && !isStatusSuccess(payload)) {
-        if (allowRetry) {
-          invalidateSession(authSession.studentId())
-          val refreshed = runCatching { currentSession(authSession.studentId()) }.getOrNull()
-          if (refreshed != null) return getTodayClasses(allowRetry = false)
-        }
-        return Result.success(SigninStatusResponse(code = 200, message = "获取成功"))
-      }
-      val classes = payload["result"]?.jsonArray?.map(::mapSigninClass).orEmpty()
-      Result.success(SigninStatusResponse(code = 200, message = "获取成功", data = classes))
+      fetchTodayClasses(authSession, signinSession, allowRetry)
+    } catch (e: CancellationException) {
+      throw e
     } catch (_: Exception) {
-      Result.success(SigninStatusResponse(code = 200, message = "获取成功"))
+      retryTodayClassesOrFail(authSession, allowRetry)
     }
+  }
+
+  private suspend fun fetchTodayClasses(
+      authSession: LocalAuthSession,
+      signinSession: LocalSigninSession,
+      allowRetry: Boolean,
+  ): Result<SigninStatusResponse> {
+    val response =
+        LocalUpstreamClientProvider.shared().get(
+            localUpstreamUrl(
+                "https://iclass.buaa.edu.cn:8347/app/course/get_stu_course_sched.action"
+            )
+        ) {
+          header("sessionId", signinSession.sessionId)
+          parameter("id", signinSession.userId)
+          parameter("dateStr", currentSigninDate())
+        }
+    if (response.status != HttpStatusCode.OK) {
+      return retryTodayClassesOrFail(authSession, allowRetry)
+    }
+
+    val payload =
+        try {
+          json.parseToJsonElement(response.bodyAsText()).jsonObject
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          // 响应不是 JSON 对象（例如被网关/登录页拦截返回 HTML），失败可见并允许重新登录重试一次。
+          return retryTodayClassesOrFail(authSession, allowRetry)
+        }
+
+    val status = jsonStringValue(payload, "STATUS")
+    if (status == STATUS_NO_SIGNIN_CLASSES) {
+      return Result.success(
+          SigninStatusResponse(code = 200, message = "今日无签到课程", data = emptyList())
+      )
+    }
+    if (isStatusSuccess(payload)) {
+      return parseTodayClasses(payload) ?: retryTodayClassesOrFail(authSession, allowRetry)
+    }
+    if (status == null && payload["result"] is JsonArray) {
+      // 个别网关/兼容响应不返回 STATUS，只返回 result 数组，保持兼容。
+      return parseTodayClasses(payload) ?: retryTodayClassesOrFail(authSession, allowRetry)
+    }
+    return retryTodayClassesOrFail(authSession, allowRetry)
+  }
+
+  /** 解析签到课堂列表；结构不符合预期（result 既不是数组也不是 null）时返回 null 表示失败。 */
+  private fun parseTodayClasses(payload: JsonObject): Result<SigninStatusResponse>? {
+    val resultElement = payload["result"]
+    val classes =
+        when {
+          resultElement == null || resultElement is JsonNull -> emptyList()
+          resultElement !is JsonArray -> return null
+          else ->
+              resultElement.mapNotNull { element ->
+                if (element is JsonObject) runCatching { mapSigninClass(element) }.getOrNull()
+                else null
+              }
+        }
+    return Result.success(
+        SigninStatusResponse(code = 200, message = "获取成功", data = classes)
+    )
+  }
+
+  /**
+   * 失败收口：允许重试时作废 iclass 会话并重新登录一次，再重新拉取；重试仍失败（或不允许重试）则返回失败。
+   */
+  private suspend fun retryTodayClassesOrFail(
+      authSession: LocalAuthSession,
+      allowRetry: Boolean,
+  ): Result<SigninStatusResponse> {
+    if (allowRetry) {
+      invalidateSession(authSession.studentId())
+      val refreshed =
+          try {
+            currentSession(authSession.studentId())
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            null
+          }
+      if (refreshed != null) {
+        return getTodayClasses(allowRetry = false)
+      }
+    }
+    return Result.failure(signinLoadFailedApiException())
   }
 
   override suspend fun performSignin(courseId: String): Result<SigninActionResponse> {
@@ -116,7 +201,14 @@ internal class LocalSigninApiBackend : SigninApiBackend {
   ): Result<SigninActionResponse> {
     val authSession =
         LocalAuthSessionStore.get() ?: return Result.failure(localUnauthenticatedApiException())
-    val signinSession = runCatching { currentSession(authSession.studentId()) }.getOrNull()
+    val signinSession =
+        try {
+          currentSession(authSession.studentId())
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          null
+        }
     if (signinSession == null) {
       val error = loginLastError ?: "iclass 登录失败"
       loginLastError = null
@@ -159,7 +251,14 @@ internal class LocalSigninApiBackend : SigninApiBackend {
       if (!success) {
         if (allowRetry && rawMessage?.contains("登录") == true) {
           invalidateSession(authSession.studentId())
-          val refreshed = runCatching { currentSession(authSession.studentId()) }.getOrNull()
+          val refreshed =
+              try {
+                currentSession(authSession.studentId())
+              } catch (e: CancellationException) {
+                throw e
+              } catch (_: Exception) {
+                null
+              }
           if (refreshed != null) return performSignin(courseId, allowRetry = false)
         }
       }
@@ -170,26 +269,32 @@ internal class LocalSigninApiBackend : SigninApiBackend {
               message = sanitizeLocalSigninMessage(success, rawMessage),
           )
       )
+    } catch (e: CancellationException) {
+      throw e
     } catch (_: Exception) {
       Result.success(SigninActionResponse(code = 400, success = false, message = "签到失败，请稍后重试"))
     }
   }
 
-  private suspend fun currentSession(studentId: String): LocalSigninSession? {
-    sessionMutex
-        .withLock { sessionCache[studentId] }
-        ?.let {
-          return it
+  /**
+   * 获取（必要时建立）某学生的 iclass 会话。
+   *
+   * 会话缓存与登录过程都在 [sessionMutex] 保护下：并发调用只会登录一次，后到者复用先到者写入的会话， 避免重复登录和缓存写入竞争。
+   */
+  private suspend fun currentSession(studentId: String): LocalSigninSession? =
+      sessionMutex.withLock {
+        sessionCache[studentId]?.let {
+          return@withLock it
         }
-    val created = login(studentId) ?: return null
-    return sessionMutex.withLock { sessionCache.getOrPut(studentId) { created } }
+        login()?.also { sessionCache[studentId] = it }
+      }
+
+  private suspend fun invalidateSession(studentId: String) {
+    sessionMutex.withLock { sessionCache.remove(studentId) }
   }
 
-  private fun invalidateSession(studentId: String) {
-    sessionCache.remove(studentId)
-  }
-
-  private suspend fun login(studentId: String): LocalSigninSession? {
+  private suspend fun login(): LocalSigninSession? {
+    loginLastError = null
     val loginName = resolveLoginName() ?: return null
     val response =
         LocalUpstreamClientProvider.shared().get(
@@ -205,16 +310,22 @@ internal class LocalSigninApiBackend : SigninApiBackend {
       return null
     }
 
-    val payload = json.parseToJsonElement(response.bodyAsText()).jsonObject
+    val payload =
+        try {
+          json.parseToJsonElement(response.bodyAsText()).jsonObject
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          return null
+        }
     if (!isStatusSuccess(payload)) {
       loginLastError = jsonStringValue(payload, "ERRMSG")?.takeIf { it.isNotBlank() } ?: "登录失败"
       return null
     }
 
-    val result = payload["result"]?.jsonObject ?: return null
-    val userId = result["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return null
-    val sessionId =
-        result["sessionId"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return null
+    val result = payload["result"] as? JsonObject ?: return null
+    val userId = jsonStringValue(result, "id")?.takeIf { it.isNotBlank() } ?: return null
+    val sessionId = jsonStringValue(result, "sessionId")?.takeIf { it.isNotBlank() } ?: return null
     return LocalSigninSession(userId = userId, sessionId = sessionId)
   }
 
@@ -259,6 +370,16 @@ private data class LocalSigninSession(
     val userId: String,
     val sessionId: String,
 )
+
+/** iclass 查询今日课堂时的业务状态：2 表示当前没有签到课程（正常返回空列表）。 */
+private const val STATUS_NO_SIGNIN_CLASSES = "2"
+
+private fun signinLoadFailedApiException(): ApiCallException =
+    ApiCallException(
+        message = userFacingMessageForCode("signin_load_failed", HttpStatusCode.BadGateway),
+        status = HttpStatusCode.BadGateway,
+        code = "signin_load_failed",
+    )
 
 // 8347（WebVPN/iclass https）的签到提交入口没有 /eschool 前缀，端口和路径需要一起选择。
 private fun localSigninCheckinUrl(directPath: String, webVpnPath: String = directPath): String {
