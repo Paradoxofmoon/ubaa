@@ -135,8 +135,7 @@ class PayLaunchState internal constructor(private val opener: (String) -> Boolea
       phase == PayLaunchPhase.Launched -> base.copy(actionLabel = "没反应？再试一次")
       else ->
           base.copy(
-              text =
-                  "没能打开${payAppName(effectiveChannel)}。可点「再试一次」重放同一笔订单，或改用微信小程序缴费。",
+              text = "没能打开${payAppName(effectiveChannel)}。可点「再试一次」重放同一笔订单，或改用微信小程序缴费。",
               actionLabel = "再试一次",
           )
     }

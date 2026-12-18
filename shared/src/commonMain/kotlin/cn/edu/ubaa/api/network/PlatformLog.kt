@@ -51,8 +51,8 @@ private fun nextHttpUrlStart(text: String, from: Int): Int {
 }
 
 /**
- * 日志用 URL 摘要：http(s) 只保留去 query 后的地址并截断；其它 scheme（如 `data:` 内联图片、`javascript:`）只记录
- * scheme 与长度，绝不输出内容本身。
+ * 日志用 URL 摘要：http(s) 只保留去 query 后的地址并截断；其它 scheme（如 `data:` 内联图片、`javascript:`）只记录 scheme
+ * 与长度，绝不输出内容本身。
  */
 internal fun summarizeUrlForLog(url: String?, maxLength: Int = 80): String {
   if (url.isNullOrBlank()) return "blank"

@@ -116,9 +116,7 @@ class DebugLogRedactionTest {
   @Test
   fun `summarizeUrlForLog strips query and truncates long http urls`() {
     val summary =
-        summarizeUrlForLog(
-            "https://zfw.buaa.edu.cn/login?captchaId=secret&token=$studentLoginName"
-        )
+        summarizeUrlForLog("https://zfw.buaa.edu.cn/login?captchaId=secret&token=$studentLoginName")
 
     assertFalse(summary.contains("captchaId"), summary)
     assertFalse(summary.contains(studentLoginName), summary)
@@ -136,7 +134,9 @@ class DebugLogRedactionTest {
     val captured = mutableListOf<Pair<String, String>>()
     val logger = RedactingHttpLogger { tag, message -> captured += tag to message }
 
-    logger.log("REQUEST: https://iclass.buaa.edu.cn:8347/app/user/login.action?phone=$studentLoginName\nMETHOD: Get")
+    logger.log(
+        "REQUEST: https://iclass.buaa.edu.cn:8347/app/user/login.action?phone=$studentLoginName\nMETHOD: Get"
+    )
 
     val (tag, message) = captured.single()
     assertEquals("HTTP", tag)
@@ -151,7 +151,9 @@ class DebugLogRedactionTest {
     val captured = mutableListOf<Pair<String, String>>()
     val logger = RedactingHttpLogger { tag, message -> captured += tag to message }
 
-    logger.log("REQUEST: https://iclass.buaa.edu.cn:8347/app/user/login.action?phone=$studentLoginName")
+    logger.log(
+        "REQUEST: https://iclass.buaa.edu.cn:8347/app/user/login.action?phone=$studentLoginName"
+    )
 
     assertTrue(captured.isEmpty(), "release must not emit HTTP logs")
   }
@@ -167,12 +169,13 @@ class DebugLogRedactionTest {
               headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
           )
         }
-        val client = HttpClient(engine) {
-          install(Logging) {
-            logger = RedactingHttpLogger { tag, message -> captured += tag to message }
-            level = LogLevel.INFO
-          }
-        }
+        val client =
+            HttpClient(engine) {
+              install(Logging) {
+                logger = RedactingHttpLogger { tag, message -> captured += tag to message }
+                level = LogLevel.INFO
+              }
+            }
         try {
           client.get("https://iclass.buaa.edu.cn:8347/app/user/login.action") {
             parameter("phone", studentLoginName)

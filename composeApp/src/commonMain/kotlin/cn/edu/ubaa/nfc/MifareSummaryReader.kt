@@ -59,8 +59,8 @@ internal fun readMifareSummary(
 /**
  * 字节 → 两位大写十六进制。
  *
- * commonMain 里不能用 `"%02X".format(byte)`（iOS/JS/Wasm 没有 java.lang.String.format），
- * 这里用纯 Kotlin 实现，保证所有平台目标一致。
+ * commonMain 里不能用 `"%02X".format(byte)`（iOS/JS/Wasm 没有 java.lang.String.format）， 这里用纯 Kotlin
+ * 实现，保证所有平台目标一致。
  */
 private fun hexByte(byte: Byte): String =
     (byte.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0')
