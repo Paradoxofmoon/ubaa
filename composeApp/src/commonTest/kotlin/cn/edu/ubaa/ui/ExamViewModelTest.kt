@@ -260,6 +260,56 @@ class ExamViewModelTest {
     )
   }
 
+  @Test
+  fun `refresh keeps user selected non-default term`() = runTest {
+    setMainDispatcher(testScheduler)
+    val termA = term("2025-2026-1", selected = true)
+    val termB = term("2024-2025-2")
+    val backend =
+        ScriptedExamBackend(
+            termsResults =
+                mutableListOf(
+                    0L to Result.success(listOf(termA, termB)),
+                    // 第二次拉学期时服务器仍默认 A
+                    0L to Result.success(listOf(termA, termB)),
+                ),
+            examResults =
+                mutableMapOf(
+                    termA.itemCode to
+                        mutableListOf(
+                            0L to
+                                Result.success(ExamArrangementData(arranged = listOf(Exam("A考试"))))
+                        ),
+                    termB.itemCode to
+                        mutableListOf(
+                            0L to
+                                Result.success(ExamArrangementData(arranged = listOf(Exam("B考试")))),
+                            0L to
+                                Result.success(
+                                    ExamArrangementData(arranged = listOf(Exam("B考试-刷新")))
+                                ),
+                        ),
+                ),
+        )
+    val viewModel = createViewModel(backend)
+
+    viewModel.ensureLoaded()
+    advanceUntilIdle()
+    viewModel.selectTerm(termB)
+    advanceUntilIdle()
+    assertEquals("B考试", viewModel.uiState.value.examData.data?.arranged?.firstOrNull()?.courseName)
+
+    viewModel.ensureLoaded(forceRefresh = true)
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    // 刷新（如下拉）不把用户拉回服务器默认 A，仍按 B 重拉
+    assertEquals(termB, state.selectedTerm)
+    assertEquals("B考试-刷新", state.examData.data?.arranged?.firstOrNull()?.courseName)
+    assertEquals(Loadable.Phase.Ready, state.examData.phase)
+    assertEquals(listOf(termA.itemCode, termB.itemCode, termB.itemCode), backend.examRequests)
+  }
+
   private fun createViewModel(backend: ScheduleApiBackend): ExamViewModel =
       ExamViewModel(
           scheduleApi = ScheduleApi { backend },

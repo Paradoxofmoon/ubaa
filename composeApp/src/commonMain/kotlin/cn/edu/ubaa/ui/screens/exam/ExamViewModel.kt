@@ -75,8 +75,13 @@ class ExamViewModel(
               .getTerms(forceRefresh)
               .onSuccess { terms ->
                 if (generation != termsGeneration) return@onSuccess
-                val selectedTerm = terms.find { it.selected } ?: terms.firstOrNull()
                 val previousSelectedTerm = _uiState.value.selectedTerm
+                // 刷新时优先保留用户当前选中的学期（仍在列表里），不把用户拉回服务器默认学期；
+                // 首次进入/切换连接模式后没有当前选择，才回退到服务器选中项。
+                val selectedTerm =
+                    previousSelectedTerm?.takeIf { previous ->
+                      terms.any { it.itemCode == previous.itemCode }
+                    } ?: terms.find { it.selected } ?: terms.firstOrNull()
                 // 选中学期没变（如手动刷新）才保留旧考试数据用于「刷新失败保留数据」；换了学期则清掉旧学期数据。
                 val keepOldExamData =
                     selectedTerm != null && selectedTerm.itemCode == previousSelectedTerm?.itemCode
