@@ -43,7 +43,7 @@ internal fun readMifareSummary(
       // block 0 是厂商块（UID 等），恒非零，不代表卡里承载了业务数据。
       if (blockIndex != 0 && data.any { it != 0.toByte() }) hasNonZero = true
       if (preview.size < previewLimit) {
-        preview += "块 $blockIndex: ${data.joinToString(" ") { "%02X".format(it) }}"
+        preview += "块 $blockIndex: ${data.joinToString(" ") { hexByte(it) }}"
       }
     }
   }
@@ -55,3 +55,12 @@ internal fun readMifareSummary(
       blockPreview = preview,
   )
 }
+
+/**
+ * 字节 → 两位大写十六进制。
+ *
+ * commonMain 里不能用 `"%02X".format(byte)`（iOS/JS/Wasm 没有 java.lang.String.format），
+ * 这里用纯 Kotlin 实现，保证所有平台目标一致。
+ */
+private fun hexByte(byte: Byte): String =
+    (byte.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0')
