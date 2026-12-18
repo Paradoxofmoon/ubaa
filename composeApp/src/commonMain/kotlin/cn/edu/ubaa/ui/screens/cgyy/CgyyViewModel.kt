@@ -17,6 +17,7 @@ import cn.edu.ubaa.model.dto.CgyySportOrderSubmitRequest
 import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +47,25 @@ class CgyyViewModel(
   private var ordersLoadedOnce = false
   private var lockCodeLoadedOnce = false
   private var buddiesLoadedOnce = false
+
+  /**
+   * 查询/列表请求的代际：每次重新发起自增并取消上一个 Job；回调回来时代际不匹配就丢弃。 网 络层可能把取消吞成失败/旧结果（catch Exception），所以只靠 Job.cancel
+   * 不够，必须配合代际校验。 注意：不包含提交订单/支付链路（submitReservation/performSportOrderSubmit/paySportOrder），其行为保持不变。
+   */
+  private var initialGeneration = 0
+  private var dayInfoGeneration = 0
+  private var ordersGeneration = 0
+  private var captchaGeneration = 0
+  private var lockCodeGeneration = 0
+  private var buddiesGeneration = 0
+
+  private var initialJob: Job? = null
+  private var dayInfoJob: Job? = null
+  private var ordersJob: Job? = null
+  private var captchaJob: Job? = null
+  private var lockCodeJob: Job? = null
+  private var buddiesJob: Job? = null
+
   private val _uiState = MutableStateFlow(createInitialState())
   val uiState: StateFlow<CgyyUiState> = _uiState.asStateFlow()
 
@@ -56,57 +76,61 @@ class CgyyViewModel(
 
   fun loadInitialData() {
     initialLoadedOnce = true
-    viewModelScope.launch {
-      _uiState.value =
-          _uiState.value.copy(
-              isInitialLoading = true,
-              initialError = null,
-              dayInfoError = null,
-          )
+    // 重复进入/刷新：取消上一轮初始加载，旧响应后到不能覆盖新列表/选中项。
+    initialJob?.cancel()
+    val generation = ++initialGeneration
+    _uiState.value =
+        _uiState.value.copy(
+            isInitialLoading = true,
+            initialError = null,
+            dayInfoError = null,
+        )
+    initialJob =
+        viewModelScope.launch {
+          val sitesResult = cgyyApi.getVenueSites()
+          val purposeTypesResult = cgyyApi.getPurposeTypes()
+          if (generation != initialGeneration) return@launch
 
-      val sitesResult = cgyyApi.getVenueSites()
-      val purposeTypesResult = cgyyApi.getPurposeTypes()
+          val sites = sitesResult.getOrNull().orEmpty().filterReservable()
+          val purposeTypes = purposeTypesResult.getOrNull().orEmpty()
+          val currentPurposeType = _uiState.value.purposeType
+          val resolvedPurposeType =
+              when {
+                purposeTypes.isEmpty() -> currentPurposeType
+                currentPurposeType != null && purposeTypes.any { it.key == currentPurposeType } ->
+                    currentPurposeType
+                else -> purposeTypes.firstOrNull()?.key
+              }
+          // 运动场：默认选中第一个运动分类（如羽毛球），列表只显示该分类下的可预约场馆
+          val visibleSites =
+              if (isSportVenue && resolvedPurposeType != null) {
+                sites.filter { it.sportType == resolvedPurposeType }
+              } else {
+                sites
+              }
+          val siteId = _uiState.value.selectedSiteId ?: visibleSites.firstOrNull()?.id
 
-      val sites = sitesResult.getOrNull().orEmpty().filterReservable()
-      val purposeTypes = purposeTypesResult.getOrNull().orEmpty()
-      val currentPurposeType = _uiState.value.purposeType
-      val resolvedPurposeType =
-          when {
-            purposeTypes.isEmpty() -> currentPurposeType
-            currentPurposeType != null && purposeTypes.any { it.key == currentPurposeType } ->
-                currentPurposeType
-            else -> purposeTypes.firstOrNull()?.key
+          _uiState.value =
+              _uiState.value.copy(
+                  isInitialLoading = false,
+                  sites = visibleSites,
+                  allSites = sites,
+                  selectedCampus = _uiState.value.selectedCampus.ifBlank { ALL_CAMPUSES },
+                  purposeTypes = purposeTypes,
+                  selectedSiteId = siteId,
+                  purposeType = resolvedPurposeType,
+                  initialError =
+                      sitesResult.exceptionOrNull()?.message
+                          ?: purposeTypesResult.exceptionOrNull()?.message,
+              )
+
+          if (siteId != null) {
+            loadDayInfo(siteId, _uiState.value.selectedDate.ifBlank { currentDateProvider() })
           }
-      // 运动场：默认选中第一个运动分类（如羽毛球），列表只显示该分类下的可预约场馆
-      val visibleSites =
-          if (isSportVenue && resolvedPurposeType != null) {
-            sites.filter { it.sportType == resolvedPurposeType }
-          } else {
-            sites
+          if (isSportVenue) {
+            loadBuddies()
           }
-      val siteId = _uiState.value.selectedSiteId ?: visibleSites.firstOrNull()?.id
-
-      _uiState.value =
-          _uiState.value.copy(
-              isInitialLoading = false,
-              sites = visibleSites,
-              allSites = sites,
-              selectedCampus = _uiState.value.selectedCampus.ifBlank { ALL_CAMPUSES },
-              purposeTypes = purposeTypes,
-              selectedSiteId = siteId,
-              purposeType = resolvedPurposeType,
-              initialError =
-                  sitesResult.exceptionOrNull()?.message
-                      ?: purposeTypesResult.exceptionOrNull()?.message,
-          )
-
-      if (siteId != null) {
-        loadDayInfo(siteId, _uiState.value.selectedDate.ifBlank { currentDateProvider() })
-      }
-      if (isSportVenue) {
-        loadBuddies()
-      }
-    }
+        }
   }
 
   fun ensureOrdersLoaded(forceRefresh: Boolean = false) {
@@ -122,6 +146,25 @@ class CgyyViewModel(
     ordersLoadedOnce = false
     lockCodeLoadedOnce = false
     buddiesLoadedOnce = false
+    // 只取消/作废查询与列表请求（不动提交订单与支付协程，保持支付结果语义不变）。
+    initialJob?.cancel()
+    initialJob = null
+    dayInfoJob?.cancel()
+    dayInfoJob = null
+    ordersJob?.cancel()
+    ordersJob = null
+    captchaJob?.cancel()
+    captchaJob = null
+    lockCodeJob?.cancel()
+    lockCodeJob = null
+    buddiesJob?.cancel()
+    buddiesJob = null
+    initialGeneration++
+    dayInfoGeneration++
+    ordersGeneration++
+    captchaGeneration++
+    lockCodeGeneration++
+    buddiesGeneration++
     _uiState.value = createInitialState()
   }
 
@@ -130,21 +173,26 @@ class CgyyViewModel(
   fun loadBuddies(forceRefresh: Boolean = false) {
     if (!forceRefresh && buddiesLoadedOnce) return
     buddiesLoadedOnce = true
-    viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isBuddiesLoading = true, buddyError = null)
-      cgyyApi
-          .getBuddies()
-          .onSuccess { list ->
-            _uiState.value = _uiState.value.copy(isBuddiesLoading = false, buddies = list)
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(
-                    isBuddiesLoading = false,
-                    buddyError = it.message ?: "同伴列表加载失败",
-                )
-          }
-    }
+    buddiesJob?.cancel()
+    val generation = ++buddiesGeneration
+    buddiesJob =
+        viewModelScope.launch {
+          _uiState.value = _uiState.value.copy(isBuddiesLoading = true, buddyError = null)
+          cgyyApi
+              .getBuddies()
+              .onSuccess { list ->
+                if (generation != buddiesGeneration) return@onSuccess
+                _uiState.value = _uiState.value.copy(isBuddiesLoading = false, buddies = list)
+              }
+              .onFailure {
+                if (generation != buddiesGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isBuddiesLoading = false,
+                        buddyError = it.message ?: "同伴列表加载失败",
+                    )
+              }
+        }
   }
 
   fun toggleBuddy(buddyId: Int) {
@@ -514,26 +562,32 @@ class CgyyViewModel(
 
   fun loadOrders(page: Int = 0, size: Int = 20) {
     ordersLoadedOnce = true
-    viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isOrdersLoading = true, ordersError = null)
-      cgyyApi
-          .getMyOrders(page, size)
-          .onSuccess {
-            _uiState.value =
-                _uiState.value.copy(
-                    isOrdersLoading = false,
-                    orders = it,
-                    ordersError = null,
-                )
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(
-                    isOrdersLoading = false,
-                    ordersError = it.message ?: "加载预约列表失败",
-                )
-          }
-    }
+    // 连续刷新/取消后刷新：取消上一轮订单列表请求，旧响应后到不覆盖新列表。
+    ordersJob?.cancel()
+    val generation = ++ordersGeneration
+    ordersJob =
+        viewModelScope.launch {
+          _uiState.value = _uiState.value.copy(isOrdersLoading = true, ordersError = null)
+          cgyyApi
+              .getMyOrders(page, size)
+              .onSuccess {
+                if (generation != ordersGeneration) return@onSuccess
+                _uiState.value =
+                    _uiState.value.copy(
+                        isOrdersLoading = false,
+                        orders = it,
+                        ordersError = null,
+                    )
+              }
+              .onFailure {
+                if (generation != ordersGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isOrdersLoading = false,
+                        ordersError = it.message ?: "加载预约列表失败",
+                    )
+              }
+        }
   }
 
   fun cancelOrder(orderId: Int) {
@@ -579,26 +633,31 @@ class CgyyViewModel(
   fun loadLockCode() {
     if (_uiState.value.isLockCodeLoading) return
     lockCodeLoadedOnce = true
+    lockCodeJob?.cancel()
+    val generation = ++lockCodeGeneration
     _uiState.value = _uiState.value.copy(isLockCodeLoading = true, lockCodeError = null)
-    viewModelScope.launch {
-      cgyyApi
-          .getLockCode()
-          .onSuccess {
-            _uiState.value =
-                _uiState.value.copy(
-                    isLockCodeLoading = false,
-                    lockCode = it,
-                    lockCodeError = null,
-                )
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(
-                    isLockCodeLoading = false,
-                    lockCodeError = it.message ?: "加载门锁密码失败",
-                )
-          }
-    }
+    lockCodeJob =
+        viewModelScope.launch {
+          cgyyApi
+              .getLockCode()
+              .onSuccess {
+                if (generation != lockCodeGeneration) return@onSuccess
+                _uiState.value =
+                    _uiState.value.copy(
+                        isLockCodeLoading = false,
+                        lockCode = it,
+                        lockCodeError = null,
+                    )
+              }
+              .onFailure {
+                if (generation != lockCodeGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isLockCodeLoading = false,
+                        lockCodeError = it.message ?: "加载门锁密码失败",
+                    )
+              }
+        }
   }
 
   fun clearActionMessage() {
@@ -616,77 +675,90 @@ class CgyyViewModel(
   }
 
   private fun loadDayInfo(siteId: Int, date: String) {
-    viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isDayInfoLoading = true, dayInfoError = null)
-      cgyyApi
-          .getDayInfo(siteId, date)
-          .onSuccess { response ->
-            val filteredSelections =
-                _uiState.value.selections.filter { selection ->
-                  response.spaces.any { space ->
-                    space.spaceId == selection.spaceId &&
-                        space.slots.any { it.timeId == selection.timeId && it.isReservable }
-                  }
-                }
-            val nextState =
-                _uiState.value.copy(
-                    isDayInfoLoading = false,
-                    dayInfo = response,
-                    selectedDate = response.reservationDate,
-                    selections = filteredSelections,
-                )
-            val resolvedPhone =
-                if (isSportVenue && nextState.phone.isBlank()) {
-                  response.orderParamViewPhone.orEmpty()
-                } else {
-                  nextState.phone
-                }
-            _uiState.value =
-                nextState.copy(
-                    phone = resolvedPhone,
-                    reservationSummary = buildReservationSummary(nextState),
-                )
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(
-                    isDayInfoLoading = false,
-                    dayInfoError = it.message ?: "加载可预约信息失败",
-                )
-          }
-    }
+    // 快速切场馆/日期：取消上一轮 dayInfo；旧响应即使吞掉取消返回也因代际不匹配被丢弃，
+    // 不能把 selectedDate / dayInfo / selections 改回旧选择。
+    dayInfoJob?.cancel()
+    val generation = ++dayInfoGeneration
+    dayInfoJob =
+        viewModelScope.launch {
+          _uiState.value = _uiState.value.copy(isDayInfoLoading = true, dayInfoError = null)
+          cgyyApi
+              .getDayInfo(siteId, date)
+              .onSuccess { response ->
+                if (generation != dayInfoGeneration) return@onSuccess
+                val filteredSelections =
+                    _uiState.value.selections.filter { selection ->
+                      response.spaces.any { space ->
+                        space.spaceId == selection.spaceId &&
+                            space.slots.any { it.timeId == selection.timeId && it.isReservable }
+                      }
+                    }
+                val nextState =
+                    _uiState.value.copy(
+                        isDayInfoLoading = false,
+                        dayInfo = response,
+                        selectedDate = response.reservationDate,
+                        selections = filteredSelections,
+                    )
+                val resolvedPhone =
+                    if (isSportVenue && nextState.phone.isBlank()) {
+                      response.orderParamViewPhone.orEmpty()
+                    } else {
+                      nextState.phone
+                    }
+                _uiState.value =
+                    nextState.copy(
+                        phone = resolvedPhone,
+                        reservationSummary = buildReservationSummary(nextState),
+                    )
+              }
+              .onFailure {
+                if (generation != dayInfoGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isDayInfoLoading = false,
+                        dayInfoError = it.message ?: "加载可预约信息失败",
+                    )
+              }
+        }
   }
 
   /** 运动场下单第一步：加载点选验证码（clickWord）。 */
   fun startSportCheckout() {
     if (!isSportVenue) return
+    // 新一次验证码会话：取消上一轮请求并推进代际；关闭/刷新后旧响应不能再弹回验证码。
+    captchaJob?.cancel()
+    val generation = ++captchaGeneration
     _uiState.value =
         _uiState.value.copy(isCaptchaLoading = true, captchaError = null, actionMessage = null)
-    viewModelScope.launch {
-      cgyyApi
-          .getClickWordCaptcha()
-          .onSuccess { captcha ->
-            val image =
-                runCatching { decodeCgyyCaptchaImage(captcha.originalImageBase64) }.getOrNull()
-            _uiState.value =
-                _uiState.value.copy(
-                    isCaptchaLoading = false,
-                    clickWordCaptcha = captcha,
-                    captchaImage = image,
-                    captchaPoints = emptyList(),
-                    captchaCheck = null,
-                    captchaError = null,
-                )
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(
-                    isCaptchaLoading = false,
-                    captchaError = it.message ?: "验证码加载失败",
-                    actionMessage = it.message ?: "验证码加载失败",
-                )
-          }
-    }
+    captchaJob =
+        viewModelScope.launch {
+          cgyyApi
+              .getClickWordCaptcha()
+              .onSuccess { captcha ->
+                if (generation != captchaGeneration) return@onSuccess
+                val image =
+                    runCatching { decodeCgyyCaptchaImage(captcha.originalImageBase64) }.getOrNull()
+                _uiState.value =
+                    _uiState.value.copy(
+                        isCaptchaLoading = false,
+                        clickWordCaptcha = captcha,
+                        captchaImage = image,
+                        captchaPoints = emptyList(),
+                        captchaCheck = null,
+                        captchaError = null,
+                    )
+              }
+              .onFailure {
+                if (generation != captchaGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isCaptchaLoading = false,
+                        captchaError = it.message ?: "验证码加载失败",
+                        actionMessage = it.message ?: "验证码加载失败",
+                    )
+              }
+        }
   }
 
   /** 刷新验证码（重新获取一张）。 */
@@ -703,6 +775,10 @@ class CgyyViewModel(
 
   /** 关闭验证码面板（取消下单）。 */
   fun dismissClickWordCaptcha() {
+    // 关闭即作废当前验证码会话：在途的验证码/校验响应不能再写回或触发下单。
+    captchaJob?.cancel()
+    captchaJob = null
+    captchaGeneration++
     _uiState.value =
         _uiState.value.copy(
             clickWordCaptcha = null,
@@ -746,42 +822,48 @@ class CgyyViewModel(
               return
             }
     _uiState.value = _uiState.value.copy(isCaptchaLoading = true, captchaError = null)
-    viewModelScope.launch {
-      cgyyApi
-          .checkClickWordCaptcha(pointJson, captcha.token)
-          .onSuccess { check ->
-            // captchaVerification 服务器不返回，需按网页同款自算：AES-ECB(token+"---"+pointJsonData, secretKey)
-            val verification =
-                runCatching {
-                      encryptCgyyClickWordCaptchaVerification(
-                          captcha.token,
-                          pointJsonData,
-                          captcha.secretKey,
-                      )
-                    }
-                    .getOrNull()
-            val finalCheck =
-                CgyyClickWordCheckResult(
-                    captchaVerification = verification ?: check.captchaVerification,
-                    captchaToken = check.captchaToken,
-                )
-            _uiState.value =
-                _uiState.value.copy(
-                    isCaptchaLoading = false,
-                    captchaCheck = finalCheck,
-                    captchaError = null,
-                )
-            performSportOrderSubmit()
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(
-                    isCaptchaLoading = false,
-                    captchaError = it.message ?: "验证码校验失败",
-                    captchaPoints = emptyList(),
-                )
-          }
-    }
+    // 沿用当前验证码会话的代际：关闭面板/刷新验证码会使其失效，旧校验结果不能再回写或触发下单。
+    val generation = captchaGeneration
+    captchaJob?.cancel()
+    captchaJob =
+        viewModelScope.launch {
+          cgyyApi
+              .checkClickWordCaptcha(pointJson, captcha.token)
+              .onSuccess { check ->
+                if (generation != captchaGeneration) return@onSuccess
+                // captchaVerification 服务器不返回，需按网页同款自算：AES-ECB(token+"---"+pointJsonData, secretKey)
+                val verification =
+                    runCatching {
+                          encryptCgyyClickWordCaptchaVerification(
+                              captcha.token,
+                              pointJsonData,
+                              captcha.secretKey,
+                          )
+                        }
+                        .getOrNull()
+                val finalCheck =
+                    CgyyClickWordCheckResult(
+                        captchaVerification = verification ?: check.captchaVerification,
+                        captchaToken = check.captchaToken,
+                    )
+                _uiState.value =
+                    _uiState.value.copy(
+                        isCaptchaLoading = false,
+                        captchaCheck = finalCheck,
+                        captchaError = null,
+                    )
+                performSportOrderSubmit()
+              }
+              .onFailure {
+                if (generation != captchaGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isCaptchaLoading = false,
+                        captchaError = it.message ?: "验证码校验失败",
+                        captchaPoints = emptyList(),
+                    )
+              }
+        }
   }
 
   /** 验证通过后提交场馆订单（网页同款字段 + orderPin）。 */

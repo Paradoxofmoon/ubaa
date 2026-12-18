@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cn.edu.ubaa.api.feature.SigninApi
 import cn.edu.ubaa.model.dto.SigninClassDto
 import cn.edu.ubaa.ui.common.state.Loadable
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +26,15 @@ class SigninViewModel(
 ) : ViewModel() {
   private var loadedOnce = false
 
+  /** 今日课堂列表的加载代际：签到成功触发的强制刷新会取消旧的列表请求。 */
+  private var classesGeneration = 0
+
+  /** 签到动作代际：reset 后旧签到回调不能回写状态。 */
+  private var signinGeneration = 0
+
+  private var classesJob: Job? = null
+  private var signinJob: Job? = null
+
   private val _uiState = MutableStateFlow(SigninUiState())
   /** 签到状态流。 */
   val uiState: StateFlow<SigninUiState> = _uiState.asStateFlow()
@@ -39,50 +49,71 @@ class SigninViewModel(
   /** 拉取今日所有可签到的课堂。 */
   fun loadTodayClasses() {
     loadedOnce = true
-    viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(classes = _uiState.value.classes.startLoading())
-      signinApi
-          .getTodayClasses()
-          .onSuccess { result ->
-            _uiState.value =
-                _uiState.value.copy(classes = _uiState.value.classes.success(result.data))
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(
-                    classes = _uiState.value.classes.failure(it.message ?: "加载课程失败")
-                )
-          }
-    }
+    // 取消上一轮列表请求：旧响应即使吞掉取消返回，也会因代际不匹配被丢弃。
+    classesJob?.cancel()
+    val generation = ++classesGeneration
+    classesJob =
+        viewModelScope.launch {
+          _uiState.value = _uiState.value.copy(classes = _uiState.value.classes.startLoading())
+          signinApi
+              .getTodayClasses()
+              .onSuccess { result ->
+                if (generation != classesGeneration) return@onSuccess
+                _uiState.value =
+                    _uiState.value.copy(classes = _uiState.value.classes.success(result.data))
+              }
+              .onFailure {
+                if (generation != classesGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        classes = _uiState.value.classes.failure(it.message ?: "加载课程失败")
+                    )
+              }
+        }
   }
 
-  /** 提交签到请求。 */
+  /** 提交签到请求。同一时间只允许一个签到请求在途，重复点击直接忽略。 */
   fun performSignin(courseId: String) {
-    viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(signingInCourseId = courseId, signinResult = null)
-      signinApi
-          .performSignin(courseId)
-          .onSuccess { response ->
-            _uiState.value =
-                _uiState.value.copy(
-                    signingInCourseId = null,
-                    signinResult = if (response.success) "签到成功" else "签到失败: ${response.message}",
-                )
-            if (response.success) {
-              loadedOnce = false
-              ensureTodayLoaded(forceRefresh = true)
-            }
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(signingInCourseId = null, signinResult = "签到异常: ${it.message}")
-          }
-    }
+    if (_uiState.value.signingInCourseId != null) return
+    val generation = ++signinGeneration
+    _uiState.value = _uiState.value.copy(signingInCourseId = courseId, signinResult = null)
+    signinJob =
+        viewModelScope.launch {
+          signinApi
+              .performSignin(courseId)
+              .onSuccess { response ->
+                if (generation != signinGeneration) return@onSuccess
+                _uiState.value =
+                    _uiState.value.copy(
+                        signingInCourseId = null,
+                        signinResult =
+                            if (response.success) "签到成功" else "签到失败: ${response.message}",
+                    )
+                if (response.success) {
+                  loadedOnce = false
+                  ensureTodayLoaded(forceRefresh = true)
+                }
+              }
+              .onFailure {
+                if (generation != signinGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        signingInCourseId = null,
+                        signinResult = "签到异常: ${it.message}",
+                    )
+              }
+        }
   }
 
   /** 重置内部加载标记与 UI 状态，用于连接模式切换等场景。 */
   fun resetLoadedState() {
     loadedOnce = false
+    classesJob?.cancel()
+    classesJob = null
+    signinJob?.cancel()
+    signinJob = null
+    classesGeneration++
+    signinGeneration++
     _uiState.value = SigninUiState()
   }
 

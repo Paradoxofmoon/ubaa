@@ -7,6 +7,7 @@ import cn.edu.ubaa.api.local.extractCashierUrl
 import cn.edu.ubaa.api.network.DebugFileSink
 import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.api.storage.MeterNumberStore
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,10 +53,50 @@ data class ElectricityUiState(
 /** 电费可选的移动端支付渠道(与校园卡一致)。 */
 data class ElectricityPayWay(val id: String, val text: String, val channel: String)
 
+/**
+ * 电费后端抽象：把 HTTP 客户端包一层，仅为了在测试里替换查询（loadMeterTree/queryMeter）与支付调用； 生产实现 [ElectricityApiBackend]
+ * 原样转发到 [ElectricityApi]，不改变任何请求/支付语义。
+ */
+internal interface ElectricityBackend {
+  suspend fun fetchMeterTree(refresh: Boolean = false): List<ElectricityMeter>
+
+  suspend fun fetchMeterInfo(meterId: String): ElectricityMeterInfo
+
+  suspend fun submitPay(meterId: Int, writePower: Int): ElectricityPayResult
+
+  suspend fun cancelPay(id: Int, serial: String)
+
+  fun close()
+}
+
+private class ElectricityApiBackend(private val api: ElectricityApi) : ElectricityBackend {
+  override suspend fun fetchMeterTree(refresh: Boolean): List<ElectricityMeter> =
+      api.fetchMeterTree(refresh)
+
+  override suspend fun fetchMeterInfo(meterId: String): ElectricityMeterInfo =
+      api.fetchMeterInfo(meterId)
+
+  override suspend fun submitPay(meterId: Int, writePower: Int): ElectricityPayResult =
+      api.submitPay(meterId, writePower)
+
+  override suspend fun cancelPay(id: Int, serial: String) = api.cancelPay(id, serial)
+
+  override fun close() = api.close()
+}
+
 /** 电费购电 ViewModel。直连 shsd.buaa.edu.cn，不依赖 shared ApiFactory。 */
-class ElectricityViewModel(
-    private val api: ElectricityApi = ElectricityApi(),
+class ElectricityViewModel
+internal constructor(
+    private val api: ElectricityBackend,
 ) : ViewModel() {
+  /** 生产入口：直连 shsd.buaa.edu.cn。 */
+  constructor() : this(ElectricityApiBackend(ElectricityApi()))
+
+  private var meterTreeJob: Job? = null
+  private var meterTreeGeneration = 0
+  private var meterQueryJob: Job? = null
+  private var meterQueryGeneration = 0
+
   private val _state = MutableStateFlow(ElectricityUiState())
   val state: StateFlow<ElectricityUiState> = _state.asStateFlow()
 
@@ -72,26 +113,32 @@ class ElectricityViewModel(
   // ===== 查询 tab =====
 
   fun loadMeterTree() {
+    // 重复/并发加载：取消上一轮，旧响应即使吞掉取消返回也因代际不匹配被丢弃。
+    meterTreeJob?.cancel()
+    val generation = ++meterTreeGeneration
     _state.value = _state.value.copy(isLoadingTree = true, error = null)
-    viewModelScope.launch {
-      runCatching { api.fetchMeterTree() }
-          .onSuccess { meters ->
-            val campuses = meters.map { it.campus }.distinct().sorted()
-            _state.value =
-                _state.value.copy(
-                    isLoadingTree = false,
-                    meters = meters,
-                    campuses = campuses,
-                )
-          }
-          .onFailure { e ->
-            _state.value =
-                _state.value.copy(
-                    isLoadingTree = false,
-                    error = e.message ?: "用电查询数据加载失败",
-                )
-          }
-    }
+    meterTreeJob =
+        viewModelScope.launch {
+          runCatching { api.fetchMeterTree() }
+              .onSuccess { meters ->
+                if (generation != meterTreeGeneration) return@onSuccess
+                val campuses = meters.map { it.campus }.distinct().sorted()
+                _state.value =
+                    _state.value.copy(
+                        isLoadingTree = false,
+                        meters = meters,
+                        campuses = campuses,
+                    )
+              }
+              .onFailure { e ->
+                if (generation != meterTreeGeneration) return@onFailure
+                _state.value =
+                    _state.value.copy(
+                        isLoadingTree = false,
+                        error = e.message ?: "用电查询数据加载失败",
+                    )
+              }
+        }
   }
 
   fun onCampusSelect(campus: String) {
@@ -179,9 +226,14 @@ class ElectricityViewModel(
   // ===== 缴费 tab =====
 
   fun onMeterNumberChange(value: String) {
+    // 表号变了：作废在途查询并清掉 loading，旧表号的响应不能再写回 meterInfo（否则后续下单会针对错误表号）。
+    meterQueryJob?.cancel()
+    meterQueryJob = null
+    meterQueryGeneration++
     _state.value =
         _state.value.copy(
             meterNumber = value,
+            isLoadingMeter = false,
             meterInfo = null,
             payUrl = null,
             pendingCashierUrl = null,
@@ -202,29 +254,35 @@ class ElectricityViewModel(
     _state.value = _state.value.copy(meterHistory = MeterNumberStore.getAll())
   }
 
-  /** 查询电表信息（余额、电价、倍率）。 */
+  /** 查询电表信息（余额、电价、倍率）。连续查询/切换表号时只保留最新一次的结果。 */
   fun queryMeter() {
     val number = _state.value.meterNumber.trim()
     if (number.isBlank()) {
       _state.value = _state.value.copy(error = "请输入购电表号")
       return
     }
+    meterQueryJob?.cancel()
+    val generation = ++meterQueryGeneration
     _state.value = _state.value.copy(isLoadingMeter = true, error = null, meterInfo = null)
-    viewModelScope.launch {
-      runCatching { api.fetchMeterInfo(number) }
-          .onSuccess { info ->
-            MeterNumberStore.add(number)
-            _state.value =
-                _state.value.copy(
-                    isLoadingMeter = false,
-                    meterInfo = info,
-                    meterHistory = MeterNumberStore.getAll(),
-                )
-          }
-          .onFailure { e ->
-            _state.value = _state.value.copy(isLoadingMeter = false, error = e.message ?: "查询电表失败")
-          }
-    }
+    meterQueryJob =
+        viewModelScope.launch {
+          runCatching { api.fetchMeterInfo(number) }
+              .onSuccess { info ->
+                if (generation != meterQueryGeneration) return@onSuccess
+                MeterNumberStore.add(number)
+                _state.value =
+                    _state.value.copy(
+                        isLoadingMeter = false,
+                        meterInfo = info,
+                        meterHistory = MeterNumberStore.getAll(),
+                    )
+              }
+              .onFailure { e ->
+                if (generation != meterQueryGeneration) return@onFailure
+                _state.value =
+                    _state.value.copy(isLoadingMeter = false, error = e.message ?: "查询电表失败")
+              }
+        }
   }
 
   fun onPowerChange(value: String) {

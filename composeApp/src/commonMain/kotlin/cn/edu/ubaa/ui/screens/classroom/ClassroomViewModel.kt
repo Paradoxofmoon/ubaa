@@ -8,6 +8,7 @@ import cn.edu.ubaa.model.dto.ClassroomQueryResponse
 import cn.edu.ubaa.ui.common.state.Loadable
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -18,6 +19,9 @@ typealias ClassroomUiState = Loadable<ClassroomQueryResponse>
 
 /** 教室查询模块的 ViewModel。 负责校区选择、日期选择以及在结果中进行模糊搜索过滤。 */
 class ClassroomViewModel(private val api: ClassroomApi = ClassroomApi()) : ViewModel() {
+  private var queryJob: Job? = null
+  private var queryGeneration = 0
+
   private val _uiState = MutableStateFlow(Loadable<ClassroomQueryResponse>())
   /** 核心查询状态流。 */
   val uiState: StateFlow<ClassroomUiState> = _uiState.asStateFlow()
@@ -92,17 +96,27 @@ class ClassroomViewModel(private val api: ClassroomApi = ClassroomApi()) : ViewM
 
   /** 执行查询动作。 */
   fun query() {
-    viewModelScope.launch {
-      _uiState.value = _uiState.value.startLoading()
-      api.queryClassrooms(_xqid.value, _date.value)
-          .onSuccess {
-            _uiState.value = _uiState.value.success(it)
-            if (_selectedBuilding.value !in it.d.list.keys) {
-              _selectedBuilding.value = null
-            }
-          }
-          .onFailure { e -> _uiState.value = _uiState.value.failure(e.message ?: "未知错误") }
-    }
+    // 快速切校区/日期：取消上一轮查询；旧响应即使吞掉取消返回，也会因代际不匹配被丢弃。
+    queryJob?.cancel()
+    val generation = ++queryGeneration
+    val xqid = _xqid.value
+    val date = _date.value
+    queryJob =
+        viewModelScope.launch {
+          _uiState.value = _uiState.value.startLoading()
+          api.queryClassrooms(xqid, date)
+              .onSuccess {
+                if (generation != queryGeneration) return@onSuccess
+                _uiState.value = _uiState.value.success(it)
+                if (_selectedBuilding.value !in it.d.list.keys) {
+                  _selectedBuilding.value = null
+                }
+              }
+              .onFailure { e ->
+                if (generation != queryGeneration) return@onFailure
+                _uiState.value = _uiState.value.failure(e.message ?: "未知错误")
+              }
+        }
   }
 
   @OptIn(ExperimentalTime::class)

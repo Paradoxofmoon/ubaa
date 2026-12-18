@@ -51,7 +51,10 @@ class JudgeViewModel(
 ) : ViewModel() {
   private var assignmentsLoadedOnce = false
   private var assignmentLoadVersion = 0
+  private var assignmentDetailGeneration = 0
   private var assignmentDetailEnrichmentJob: Job? = null
+  private var assignmentsJob: Job? = null
+  private var assignmentDetailJob: Job? = null
   private val assignmentDetailCache = mutableMapOf<String, JudgeAssignmentDetailDto>()
   private val _uiState = MutableStateFlow(JudgeUiState())
   val uiState: StateFlow<JudgeUiState> = _uiState.asStateFlow()
@@ -66,6 +69,15 @@ class JudgeViewModel(
   /** 重置内部加载标记与 UI 状态，用于连接模式切换等场景。 */
   fun resetLoadedState() {
     assignmentsLoadedOnce = false
+    assignmentsJob?.cancel()
+    assignmentsJob = null
+    assignmentDetailEnrichmentJob?.cancel()
+    assignmentDetailEnrichmentJob = null
+    assignmentDetailJob?.cancel()
+    assignmentDetailJob = null
+    // 在途请求即使吞掉取消继续返回，也会因版本/代际不匹配被丢弃。
+    assignmentLoadVersion++
+    assignmentDetailGeneration++
     assignmentDetailCache.clear()
     _uiState.value = JudgeUiState()
   }
@@ -75,38 +87,44 @@ class JudgeViewModel(
     assignmentLoadVersion++
     val loadVersion = assignmentLoadVersion
     val includeExpired = _uiState.value.showExpired
+    assignmentsJob?.cancel()
     assignmentDetailEnrichmentJob?.cancel()
     assignmentDetailCache.clear()
-    viewModelScope.launch {
-      _uiState.value =
-          _uiState.value.copy(
-              assignments = _uiState.value.assignments.startLoading(),
-              isEnrichingAssignments = false,
-          )
+    assignmentsJob =
+        viewModelScope.launch {
+          _uiState.value =
+              _uiState.value.copy(
+                  assignments = _uiState.value.assignments.startLoading(),
+                  isEnrichingAssignments = false,
+              )
 
-      judgeApi
-          .getAssignments(includeExpired = includeExpired, userKey = userKey)
-          .onSuccess { response ->
-            val currentState = _uiState.value
-            val shouldEnrichAssignments = response.assignments.any { it.needsDetailEnrichment() }
-            _uiState.value =
-                currentState.copy(
-                    assignments = currentState.assignments.success(response),
-                    isEnrichingAssignments = shouldEnrichAssignments,
-                    visibleAssignments =
-                        buildVisibleAssignments(response.assignments, currentState),
-                )
-            startAssignmentDetailEnrichment(response.assignments, loadVersion)
-          }
-          .onFailure { exception ->
-            _uiState.value =
-                _uiState.value.copy(
-                    assignments =
-                        _uiState.value.assignments.failure(exception.message ?: "加载希冀作业失败"),
-                    isEnrichingAssignments = false,
-                )
-          }
-    }
+          judgeApi
+              .getAssignments(includeExpired = includeExpired, userKey = userKey)
+              .onSuccess { response ->
+                // 连点刷新/切换「显示已过期」时，旧列表响应后到不能覆盖新一轮列表与补全状态。
+                if (loadVersion != assignmentLoadVersion) return@onSuccess
+                val currentState = _uiState.value
+                val shouldEnrichAssignments =
+                    response.assignments.any { it.needsDetailEnrichment() }
+                _uiState.value =
+                    currentState.copy(
+                        assignments = currentState.assignments.success(response),
+                        isEnrichingAssignments = shouldEnrichAssignments,
+                        visibleAssignments =
+                            buildVisibleAssignments(response.assignments, currentState),
+                    )
+                startAssignmentDetailEnrichment(response.assignments, loadVersion)
+              }
+              .onFailure { exception ->
+                if (loadVersion != assignmentLoadVersion) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        assignments =
+                            _uiState.value.assignments.failure(exception.message ?: "加载希冀作业失败"),
+                        isEnrichingAssignments = false,
+                    )
+              }
+        }
   }
 
   fun setSearchQuery(query: String) {
@@ -139,6 +157,10 @@ class JudgeViewModel(
   }
 
   fun loadAssignmentDetail(courseId: String, assignmentId: String) {
+    // 快速切换详情：取消上一条详情请求，旧响应即使后到也不会覆盖当前详情/缓存。
+    assignmentDetailJob?.cancel()
+    assignmentDetailJob = null
+    assignmentDetailGeneration++
     assignmentDetailCache[detailCacheKey(courseId, assignmentId)]?.let { cachedDetail ->
       _uiState.value =
           _uiState.value.copy(
@@ -149,37 +171,45 @@ class JudgeViewModel(
       return
     }
 
-    viewModelScope.launch {
-      _uiState.value =
-          _uiState.value.copy(
-              isDetailLoading = true,
-              assignmentDetail = null,
-              detailError = null,
-          )
+    val generation = assignmentDetailGeneration
+    assignmentDetailJob =
+        viewModelScope.launch {
+          _uiState.value =
+              _uiState.value.copy(
+                  isDetailLoading = true,
+                  assignmentDetail = null,
+                  detailError = null,
+              )
 
-      judgeApi
-          .getAssignmentDetail(courseId, assignmentId)
-          .onSuccess { detail ->
-            assignmentDetailCache[detailCacheKey(detail.courseId, detail.assignmentId)] = detail
-            _uiState.value =
-                _uiState.value.copy(
-                    isDetailLoading = false,
-                    assignmentDetail = detail,
-                    detailError = null,
-                )
-          }
-          .onFailure { exception ->
-            _uiState.value =
-                _uiState.value.copy(
-                    isDetailLoading = false,
-                    assignmentDetail = null,
-                    detailError = exception.message ?: "加载作业详情失败",
-                )
-          }
-    }
+          judgeApi
+              .getAssignmentDetail(courseId, assignmentId)
+              .onSuccess { detail ->
+                if (generation != assignmentDetailGeneration) return@onSuccess
+                assignmentDetailCache[detailCacheKey(detail.courseId, detail.assignmentId)] = detail
+                _uiState.value =
+                    _uiState.value.copy(
+                        isDetailLoading = false,
+                        assignmentDetail = detail,
+                        detailError = null,
+                    )
+              }
+              .onFailure { exception ->
+                if (generation != assignmentDetailGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isDetailLoading = false,
+                        assignmentDetail = null,
+                        detailError = exception.message ?: "加载作业详情失败",
+                    )
+              }
+        }
   }
 
   fun clearAssignmentDetail() {
+    // 关闭详情时作废在途请求，避免关闭后旧详情又写回来。
+    assignmentDetailJob?.cancel()
+    assignmentDetailJob = null
+    assignmentDetailGeneration++
     _uiState.value =
         _uiState.value.copy(
             isDetailLoading = false,

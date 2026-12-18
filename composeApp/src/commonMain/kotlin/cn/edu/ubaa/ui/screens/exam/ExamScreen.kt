@@ -15,6 +15,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.model.dto.Exam
+import cn.edu.ubaa.ui.common.components.InlineNotice
+import cn.edu.ubaa.ui.common.components.NoticeKind
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 
 @Composable
@@ -28,20 +30,35 @@ fun ExamScreen(viewModel: ExamViewModel) {
           CircularProgressIndicator()
         }
       }
-      uiState.examData.error != null -> {
+      uiState.examData.error != null && uiState.examData.data == null -> {
         Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(text = "加载失败: ${uiState.examData.error}", color = MaterialTheme.colorScheme.error)
             Spacer(modifier = Modifier.height(12.dp))
-            Button(onClick = { viewModel.ensureLoaded(forceRefresh = true) }) { Text("重试") }
+            Button(onClick = { viewModel.retry() }) { Text("重试") }
           }
         }
       }
       uiState.examData.data != null -> {
-        ExamTimelineList(
-            arranged = uiState.examData.data!!.arranged,
-            notArranged = uiState.examData.data!!.notArranged,
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+          // 刷新失败但保留了旧数据：不清空列表，在顶部提示并允许按当前学期重试。
+          uiState.examData.error?.let { message ->
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+              InlineNotice(
+                  kind = NoticeKind.Error,
+                  text = "加载失败: $message",
+                  actionLabel = "重试",
+                  onAction = { viewModel.retry() },
+              )
+            }
+          }
+          Box(modifier = Modifier.weight(1f)) {
+            ExamTimelineList(
+                arranged = uiState.examData.data!!.arranged,
+                notArranged = uiState.examData.data!!.notArranged,
+            )
+          }
+        }
       }
     }
   }

@@ -8,6 +8,7 @@ import cn.edu.ubaa.model.dto.YgdkClockinSubmitRequest
 import cn.edu.ubaa.model.dto.YgdkOverviewResponse
 import cn.edu.ubaa.model.dto.YgdkRecordDto
 import cn.edu.ubaa.ui.common.util.PickedImage
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +47,11 @@ class YgdkViewModel(
 ) : ViewModel() {
   private var loadedOnce = false
   private var overviewLoadedOnce = false
+  private var recordsGeneration = 0
+  private var overviewGeneration = 0
+  private var refreshJob: Job? = null
+  private var loadMoreJob: Job? = null
+  private var overviewJob: Job? = null
   private val reminderUserKey = userKey.ifBlank { "default" }
   private val _uiState = MutableStateFlow(YgdkUiState())
   val uiState: StateFlow<YgdkUiState> = _uiState.asStateFlow()
@@ -65,27 +71,39 @@ class YgdkViewModel(
   fun refreshAll(onComplete: (() -> Unit)? = null) {
     loadedOnce = true
     overviewLoadedOnce = true
-    viewModelScope.launch {
-      val current = _uiState.value
-      _uiState.value = current.copy(isLoading = true, loadError = null)
-      val overviewResult = ygdkApi.getOverview()
-      val recordsResult = ygdkApi.getRecords(page = 1, size = current.pageSize)
-      val nextOverview = overviewResult.getOrNull() ?: current.overview
-      val nextRecords = recordsResult.getOrNull()?.content ?: current.records
-      val nextHasMore = recordsResult.getOrNull()?.hasMore ?: current.hasMore
-      val error =
-          overviewResult.exceptionOrNull()?.message ?: recordsResult.exceptionOrNull()?.message
-      _uiState.value =
-          _uiState.value.copy(
-              isLoading = false,
-              overview = nextOverview,
-              records = nextRecords,
-              page = 1,
-              hasMore = nextHasMore,
-              loadError = error,
-          )
-      onComplete?.invoke()
-    }
+    // 全量刷新会把分页重置为第 1 页：取消在途的「加载更多」与上一轮刷新，
+    // 旧分页响应即使吞掉取消返回，也会因 recordsGeneration 不匹配被丢弃，不能追加到新列表。
+    refreshJob?.cancel()
+    loadMoreJob?.cancel()
+    loadMoreJob = null
+    overviewJob?.cancel()
+    overviewJob = null
+    val generation = ++recordsGeneration
+    overviewGeneration++
+    val pageSize = _uiState.value.pageSize
+    refreshJob =
+        viewModelScope.launch {
+          val current = _uiState.value
+          _uiState.value = current.copy(isLoading = true, isLoadingMore = false, loadError = null)
+          val overviewResult = ygdkApi.getOverview()
+          val recordsResult = ygdkApi.getRecords(page = 1, size = pageSize)
+          if (generation != recordsGeneration) return@launch
+          val nextOverview = overviewResult.getOrNull() ?: current.overview
+          val nextRecords = recordsResult.getOrNull()?.content ?: current.records
+          val nextHasMore = recordsResult.getOrNull()?.hasMore ?: current.hasMore
+          val error =
+              overviewResult.exceptionOrNull()?.message ?: recordsResult.exceptionOrNull()?.message
+          _uiState.value =
+              _uiState.value.copy(
+                  isLoading = false,
+                  overview = nextOverview,
+                  records = nextRecords,
+                  page = 1,
+                  hasMore = nextHasMore,
+                  loadError = error,
+              )
+          onComplete?.invoke()
+        }
   }
 
   fun ensureOverviewLoaded(forceRefresh: Boolean = false) {
@@ -99,29 +117,45 @@ class YgdkViewModel(
   fun resetLoadedState() {
     loadedOnce = false
     overviewLoadedOnce = false
+    refreshJob?.cancel()
+    refreshJob = null
+    loadMoreJob?.cancel()
+    loadMoreJob = null
+    overviewJob?.cancel()
+    overviewJob = null
+    recordsGeneration++
+    overviewGeneration++
     _uiState.value = YgdkUiState(homeReminderEnabled = YgdkReminderStore.isEnabled(reminderUserKey))
   }
 
   fun refreshOverviewOnly() {
     overviewLoadedOnce = true
-    viewModelScope.launch {
-      val current = _uiState.value
-      _uiState.value = current.copy(isLoading = true, loadError = null)
-      ygdkApi
-          .getOverview()
-          .onSuccess { overview ->
-            _uiState.value =
-                _uiState.value.copy(
-                    isLoading = false,
-                    overview = overview,
-                    loadError = null,
-                )
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(isLoading = false, loadError = it.message ?: "加载阳光打卡失败")
-          }
-    }
+    overviewJob?.cancel()
+    val generation = ++overviewGeneration
+    overviewJob =
+        viewModelScope.launch {
+          val current = _uiState.value
+          _uiState.value = current.copy(isLoading = true, loadError = null)
+          ygdkApi
+              .getOverview()
+              .onSuccess { overview ->
+                if (generation != overviewGeneration) return@onSuccess
+                _uiState.value =
+                    _uiState.value.copy(
+                        isLoading = false,
+                        overview = overview,
+                        loadError = null,
+                    )
+              }
+              .onFailure {
+                if (generation != overviewGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isLoading = false,
+                        loadError = it.message ?: "加载阳光打卡失败",
+                    )
+              }
+        }
   }
 
   fun setHomeReminderEnabled(enabled: Boolean) {
@@ -146,24 +180,34 @@ class YgdkViewModel(
   fun loadMoreRecords() {
     val current = _uiState.value
     if (current.isLoading || current.isLoadingMore || !current.hasMore) return
-    viewModelScope.launch {
-      _uiState.value = current.copy(isLoadingMore = true, loadError = null)
-      ygdkApi
-          .getRecords(page = current.page + 1, size = current.pageSize)
-          .onSuccess { page ->
-            _uiState.value =
-                _uiState.value.copy(
-                    isLoadingMore = false,
-                    records = _uiState.value.records + page.content,
-                    page = current.page + 1,
-                    hasMore = page.hasMore,
-                )
-          }
-          .onFailure {
-            _uiState.value =
-                _uiState.value.copy(isLoadingMore = false, loadError = it.message ?: "加载记录失败")
-          }
-    }
+    val generation = recordsGeneration
+    val nextPage = current.page + 1
+    // 先同步标记 loading，避免连点触发两次「加载更多」。
+    _uiState.value = current.copy(isLoadingMore = true, loadError = null)
+    loadMoreJob =
+        viewModelScope.launch {
+          ygdkApi
+              .getRecords(page = nextPage, size = current.pageSize)
+              .onSuccess { page ->
+                // 期间若发生全量刷新（page 归 1），旧分页结果直接丢弃，不能追加到新列表或写回旧页码。
+                if (generation != recordsGeneration) return@onSuccess
+                _uiState.value =
+                    _uiState.value.copy(
+                        isLoadingMore = false,
+                        records = _uiState.value.records + page.content,
+                        page = nextPage,
+                        hasMore = page.hasMore,
+                    )
+              }
+              .onFailure {
+                if (generation != recordsGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isLoadingMore = false,
+                        loadError = it.message ?: "加载记录失败",
+                    )
+              }
+        }
   }
 
   fun updateItemId(itemId: Int?) {
@@ -203,6 +247,8 @@ class YgdkViewModel(
   }
 
   fun submitClockin(onSuccess: (() -> Unit)? = null) {
+    // 防重：同一时间只允许一个打卡提交在途，重复点击直接忽略。
+    if (_uiState.value.isSubmitting) return
     val current = _uiState.value
     val validationError = validateForm(current.form)
     if (validationError != null) {
@@ -210,8 +256,9 @@ class YgdkViewModel(
       return
     }
 
+    // 先同步置 isSubmitting，避免同一帧内连点两次都通过防重判断。
+    _uiState.value = _uiState.value.copy(isSubmitting = true, submitMessage = null)
     viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(isSubmitting = true, submitMessage = null)
       val result =
           ygdkApi.submitClockin(
               YgdkClockinSubmitRequest(

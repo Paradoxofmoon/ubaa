@@ -8,6 +8,7 @@ import cn.edu.ubaa.model.dto.JudgeAssignmentSummaryDto
 import cn.edu.ubaa.model.dto.JudgeAssignmentsResponse
 import cn.edu.ubaa.model.dto.JudgeProblemDto
 import cn.edu.ubaa.model.dto.JudgeSubmissionStatus
+import cn.edu.ubaa.ui.common.state.Loadable
 import cn.edu.ubaa.ui.screens.judge.JudgeSortField
 import cn.edu.ubaa.ui.screens.judge.JudgeViewModel
 import kotlin.test.AfterTest
@@ -21,6 +22,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDateTime
@@ -303,6 +305,146 @@ class JudgeViewModelTest {
     assertNull(state.assignmentDetail)
     assertNull(state.detailError)
     assertTrue(!state.isDetailLoading)
+  }
+
+  @Test
+  fun `stale assignments response does not overwrite newer refresh`() = runTest {
+    setMainDispatcher(testScheduler)
+    val api = ScriptedJudgeApi()
+    api.listScript +=
+        300L to Result.success(JudgeAssignmentsResponse(assignments = listOf(judgeSummary("旧作业"))))
+    api.listScript +=
+        10L to Result.success(JudgeAssignmentsResponse(assignments = listOf(judgeSummary("新作业"))))
+    val viewModel = createViewModel(api)
+
+    viewModel.ensureAssignmentsLoaded()
+    runCurrent()
+    viewModel.ensureAssignmentsLoaded(forceRefresh = true)
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("新作业"), state.visibleAssignments.map { it.title })
+    assertEquals("新作业", state.assignments.data?.assignments?.singleOrNull()?.title)
+    assertTrue(!state.isEnrichingAssignments)
+  }
+
+  @Test
+  fun `stale assignment detail does not overwrite newer detail`() = runTest {
+    setMainDispatcher(testScheduler)
+    val api = ScriptedJudgeApi()
+    api.detailScript += 300L to Result.success(judgeDetail("1", "101", "旧详情"))
+    api.detailScript += 10L to Result.success(judgeDetail("1", "102", "新详情"))
+    val viewModel = createViewModel(api)
+
+    viewModel.loadAssignmentDetail("1", "101")
+    runCurrent()
+    viewModel.loadAssignmentDetail("1", "102")
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals("102", state.assignmentDetail?.assignmentId)
+    assertEquals("新详情", state.assignmentDetail?.title)
+    assertTrue(!state.isDetailLoading)
+    assertNull(state.detailError)
+  }
+
+  @Test
+  fun `clear detail discards in-flight detail response`() = runTest {
+    setMainDispatcher(testScheduler)
+    val api = ScriptedJudgeApi()
+    api.detailScript += 300L to Result.success(judgeDetail("1", "101", "旧详情"))
+    val viewModel = createViewModel(api)
+
+    viewModel.loadAssignmentDetail("1", "101")
+    runCurrent()
+    viewModel.clearAssignmentDetail()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.assignmentDetail)
+    assertNull(state.detailError)
+    assertTrue(!state.isDetailLoading)
+  }
+
+  @Test
+  fun `resetLoadedState cancels in-flight assignments load and discards late response`() = runTest {
+    setMainDispatcher(testScheduler)
+    val api = ScriptedJudgeApi()
+    api.listScript +=
+        300L to Result.success(JudgeAssignmentsResponse(assignments = listOf(judgeSummary("旧作业"))))
+    val viewModel = createViewModel(api)
+
+    viewModel.ensureAssignmentsLoaded()
+    runCurrent()
+    viewModel.resetLoadedState()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(Loadable.Phase.Idle, state.assignments.phase)
+    assertNull(state.assignments.data)
+    assertTrue(state.visibleAssignments.isEmpty())
+    assertTrue(!viewModel.hasAssignmentsLoaded())
+  }
+
+  private fun judgeSummary(title: String): JudgeAssignmentSummaryDto =
+      JudgeAssignmentSummaryDto(
+          courseId = "1",
+          courseName = "软件工程",
+          assignmentId = "101",
+          title = title,
+          startTime = "2026-04-01 08:00:00",
+          dueTime = "2026-05-10 23:00:00",
+          submissionStatus = JudgeSubmissionStatus.UNSUBMITTED,
+          submissionStatusText = "未提交",
+      )
+
+  private fun judgeDetail(
+      courseId: String,
+      assignmentId: String,
+      title: String,
+  ): JudgeAssignmentDetailDto =
+      JudgeAssignmentDetailDto(
+          courseId = courseId,
+          courseName = "软件工程",
+          assignmentId = assignmentId,
+          title = title,
+          startTime = "2026-04-01 08:00:00",
+          dueTime = "2026-05-10 23:00:00",
+          submissionStatus = JudgeSubmissionStatus.UNSUBMITTED,
+          submissionStatusText = "未提交",
+      )
+
+  /** 脚本化返回（延迟、结果）；延迟用 [delaySwallowingCancellation] 模拟吞取消。 */
+  private inner class ScriptedJudgeApi : JudgeApi() {
+    val listScript = mutableListOf<Pair<Long, Result<JudgeAssignmentsResponse>>>()
+    val detailScript = mutableListOf<Pair<Long, Result<JudgeAssignmentDetailDto>>>()
+
+    override suspend fun getAssignments(
+        includeExpired: Boolean,
+        userKey: String?,
+    ): Result<JudgeAssignmentsResponse> {
+      val script =
+          listScript.removeFirstOrNull()
+              ?: (0L to Result.success(JudgeAssignmentsResponse(assignments = emptyList())))
+      if (script.first > 0) delaySwallowingCancellation(script.first)
+      return script.second
+    }
+
+    override suspend fun getAssignmentDetail(
+        courseId: String,
+        assignmentId: String,
+    ): Result<JudgeAssignmentDetailDto> {
+      val script =
+          detailScript.removeFirstOrNull()
+              ?: (0L to Result.failure(IllegalStateException("未配置详情响应")))
+      if (script.first > 0) delaySwallowingCancellation(script.first)
+      return script.second
+    }
+
+    override suspend fun getAssignmentDetails(
+        keys: List<JudgeAssignmentDetailKeyDto>
+    ): Result<JudgeAssignmentDetailsResponse> =
+        Result.success(JudgeAssignmentDetailsResponse(details = emptyList()))
   }
 
   private fun createViewModel(api: JudgeApi): JudgeViewModel {

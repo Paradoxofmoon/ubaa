@@ -10,6 +10,7 @@ import cn.edu.ubaa.model.dto.SpocSubmissionStatus
 import cn.edu.ubaa.ui.common.state.Loadable
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +27,6 @@ enum class SpocSortField {
 data class SpocUiState(
     val assignments: Loadable<SpocAssignmentsResponse> = Loadable(),
     val visibleAssignments: List<SpocAssignmentSummaryDto> = emptyList(),
-    val error: String? = null,
     val isDetailLoading: Boolean = false,
     val assignmentDetail: SpocAssignmentDetailDto? = null,
     val detailError: String? = null,
@@ -35,7 +35,13 @@ data class SpocUiState(
     val sortAscending: Boolean = true,
     val showExpired: Boolean = false,
     val showOnlyUnsubmitted: Boolean = false,
-)
+) {
+  /**
+   * 兼容旧调用方（如首页待办的 SPOC 错误提示）：列表错误已统一由 [assignments] 的 Loadable 承载， 这里只做只读转发，不再单独维护一份永远为 null 的字段。
+   */
+  val error: String?
+    get() = assignments.error
+}
 
 /** SPOC 作业查询模块 ViewModel。 */
 @OptIn(ExperimentalTime::class)
@@ -46,6 +52,10 @@ class SpocViewModel(
     },
 ) : ViewModel() {
   private var assignmentsLoadedOnce = false
+  private var assignmentsGeneration = 0
+  private var detailGeneration = 0
+  private var assignmentsJob: Job? = null
+  private var detailJob: Job? = null
   private val _uiState = MutableStateFlow(SpocUiState())
   val uiState: StateFlow<SpocUiState> = _uiState.asStateFlow()
 
@@ -59,33 +69,46 @@ class SpocViewModel(
   /** 重置内部加载标记与 UI 状态，用于连接模式切换等场景。 */
   fun resetLoadedState() {
     assignmentsLoadedOnce = false
+    assignmentsJob?.cancel()
+    assignmentsJob = null
+    detailJob?.cancel()
+    detailJob = null
+    assignmentsGeneration++
+    detailGeneration++
     _uiState.value = SpocUiState()
   }
 
   fun loadAssignments(refresh: Boolean = false) {
     assignmentsLoadedOnce = true
-    viewModelScope.launch {
-      _uiState.value = _uiState.value.copy(assignments = _uiState.value.assignments.startLoading())
+    // 连续刷新：取消上一轮列表请求，旧响应即使吞掉取消返回也会因代际不匹配被丢弃。
+    assignmentsJob?.cancel()
+    val generation = ++assignmentsGeneration
+    assignmentsJob =
+        viewModelScope.launch {
+          _uiState.value =
+              _uiState.value.copy(assignments = _uiState.value.assignments.startLoading())
 
-      spocApi
-          .getAssignments()
-          .onSuccess { response ->
-            val currentState = _uiState.value
-            _uiState.value =
-                currentState.copy(
-                    assignments = currentState.assignments.success(response),
-                    visibleAssignments =
-                        buildVisibleAssignments(response.assignments, currentState),
-                )
-          }
-          .onFailure { exception ->
-            _uiState.value =
-                _uiState.value.copy(
-                    assignments =
-                        _uiState.value.assignments.failure(exception.message ?: "加载 SPOC 作业失败")
-                )
-          }
-    }
+          spocApi
+              .getAssignments()
+              .onSuccess { response ->
+                if (generation != assignmentsGeneration) return@onSuccess
+                val currentState = _uiState.value
+                _uiState.value =
+                    currentState.copy(
+                        assignments = currentState.assignments.success(response),
+                        visibleAssignments =
+                            buildVisibleAssignments(response.assignments, currentState),
+                    )
+              }
+              .onFailure { exception ->
+                if (generation != assignmentsGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        assignments =
+                            _uiState.value.assignments.failure(exception.message ?: "加载 SPOC 作业失败")
+                    )
+              }
+        }
   }
 
   fun setSearchQuery(query: String) {
@@ -109,36 +132,46 @@ class SpocViewModel(
   }
 
   fun loadAssignmentDetail(assignmentId: String) {
-    viewModelScope.launch {
-      _uiState.value =
-          _uiState.value.copy(
-              isDetailLoading = true,
-              assignmentDetail = null,
-              detailError = null,
-          )
+    // 快速切换详情：取消上一条详情请求，旧响应即使后到也不会覆盖当前详情。
+    detailJob?.cancel()
+    val generation = ++detailGeneration
+    detailJob =
+        viewModelScope.launch {
+          _uiState.value =
+              _uiState.value.copy(
+                  isDetailLoading = true,
+                  assignmentDetail = null,
+                  detailError = null,
+              )
 
-      spocApi
-          .getAssignmentDetail(assignmentId)
-          .onSuccess { detail ->
-            _uiState.value =
-                _uiState.value.copy(
-                    isDetailLoading = false,
-                    assignmentDetail = detail,
-                    detailError = null,
-                )
-          }
-          .onFailure { exception ->
-            _uiState.value =
-                _uiState.value.copy(
-                    isDetailLoading = false,
-                    assignmentDetail = null,
-                    detailError = exception.message ?: "加载作业详情失败",
-                )
-          }
-    }
+          spocApi
+              .getAssignmentDetail(assignmentId)
+              .onSuccess { detail ->
+                if (generation != detailGeneration) return@onSuccess
+                _uiState.value =
+                    _uiState.value.copy(
+                        isDetailLoading = false,
+                        assignmentDetail = detail,
+                        detailError = null,
+                    )
+              }
+              .onFailure { exception ->
+                if (generation != detailGeneration) return@onFailure
+                _uiState.value =
+                    _uiState.value.copy(
+                        isDetailLoading = false,
+                        assignmentDetail = null,
+                        detailError = exception.message ?: "加载作业详情失败",
+                    )
+              }
+        }
   }
 
   fun clearAssignmentDetail() {
+    // 关闭详情时作废在途请求，避免关闭后旧详情又写回来。
+    detailJob?.cancel()
+    detailJob = null
+    detailGeneration++
     _uiState.value =
         _uiState.value.copy(
             isDetailLoading = false,

@@ -3,6 +3,7 @@ package cn.edu.ubaa.ui
 import cn.edu.ubaa.api.feature.CgyyApi
 import cn.edu.ubaa.api.storage.CgyyReservationFormStore
 import cn.edu.ubaa.api.storage.StoredCgyyReservationForm
+import cn.edu.ubaa.model.dto.CgyyClickWordCaptchaDto
 import cn.edu.ubaa.model.dto.CgyyDayInfoResponse
 import cn.edu.ubaa.model.dto.CgyyLockCodeResponse
 import cn.edu.ubaa.model.dto.CgyyOrderDto
@@ -18,7 +19,9 @@ import cn.edu.ubaa.ui.screens.cgyy.CgyyViewModel
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,6 +30,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.buildJsonObject
@@ -284,8 +288,196 @@ class CgyyViewModelTest {
     assertEquals(0, api.ordersCalls)
   }
 
+  @Test
+  fun `stale day info response does not overwrite newer site selection`() = runTest {
+    setMainDispatcher(testScheduler)
+    CgyyReservationFormStore.clear()
+    val api = ScriptedCgyyApi()
+    // 初始站点 4 的 dayInfo 慢（旧日期）；切到站点 5 后快（新日期）
+    api.dayInfoScript += 300L to Result.success(dayInfo(4, "2026-03-28"))
+    api.dayInfoScript += 10L to Result.success(dayInfo(5, "2026-03-30"))
+    val viewModel = CgyyViewModel(api, currentDateProvider = { "2026-03-29" })
+
+    viewModel.ensureInitialDataLoaded()
+    runCurrent()
+    assertEquals(4, viewModel.uiState.value.selectedSiteId)
+
+    viewModel.selectSite(5)
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(5, state.selectedSiteId)
+    assertEquals(5, state.dayInfo?.venueSiteId)
+    // 旧站点的响应后到，不能把 selectedDate 改回旧日期
+    assertEquals("2026-03-30", state.selectedDate)
+    assertNull(state.dayInfoError)
+  }
+
+  @Test
+  fun `stale orders response does not overwrite newer load`() = runTest {
+    setMainDispatcher(testScheduler)
+    CgyyReservationFormStore.clear()
+    val api = ScriptedCgyyApi()
+    api.ordersScript += 300L to Result.success(orders(1, "旧单"))
+    api.ordersScript += 10L to Result.success(orders(2, "新单"))
+    val viewModel = CgyyViewModel(api, currentDateProvider = { "2026-03-29" })
+
+    viewModel.loadOrders()
+    runCurrent()
+    viewModel.loadOrders()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf(2), state.orders.content.map { it.id })
+    assertFalse(state.isOrdersLoading)
+    assertNull(state.ordersError)
+  }
+
+  @Test
+  fun `dismissing captcha discards in-flight captcha response`() = runTest {
+    setMainDispatcher(testScheduler)
+    CgyyReservationFormStore.clear()
+    val api = ScriptedCgyyApi()
+    api.captchaScript +=
+        300L to
+            Result.success(
+                CgyyClickWordCaptchaDto(
+                    secretKey = "k",
+                    token = "t",
+                    originalImageBase64 = "",
+                )
+            )
+    val viewModel = CgyyViewModel(api, currentDateProvider = { "2026-03-29" }, isSportVenue = true)
+
+    viewModel.startSportCheckout()
+    runCurrent()
+    assertTrue(viewModel.uiState.value.isCaptchaLoading)
+
+    viewModel.dismissClickWordCaptcha()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    // 关闭面板后旧验证码响应回来也不能重新弹窗/回写状态
+    assertNull(state.clickWordCaptcha)
+    assertFalse(state.isCaptchaLoading)
+    assertNull(state.captchaError)
+  }
+
+  @Test
+  fun `resetLoadedState cancels in-flight initial load and discards late response`() = runTest {
+    setMainDispatcher(testScheduler)
+    CgyyReservationFormStore.clear()
+    val api = ScriptedCgyyApi()
+    api.initialDelayMs = 300
+    val viewModel = CgyyViewModel(api, currentDateProvider = { "2026-03-29" })
+
+    viewModel.ensureInitialDataLoaded()
+    runCurrent()
+    viewModel.resetLoadedState()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.sites.isEmpty())
+    assertNull(state.selectedSiteId)
+    assertFalse(state.isInitialLoading)
+    assertEquals(0, api.dayInfoCalls)
+  }
+
   private fun setMainDispatcher(testScheduler: TestCoroutineScheduler) {
     Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+  }
+
+  private fun dayInfo(siteId: Int, date: String): CgyyDayInfoResponse =
+      CgyyDayInfoResponse(
+          venueSiteId = siteId,
+          reservationDate = date,
+          availableDates = listOf(date),
+          timeSlots = listOf(CgyyTimeSlotDto(241, "12:30", "14:00", "12:30-14:00")),
+          spaces =
+              listOf(
+                  CgyySpaceAvailabilityDto(
+                      spaceId = 6,
+                      spaceName = "主204",
+                      venueSiteId = siteId,
+                      slots =
+                          listOf(
+                              CgyySlotStatusDto(
+                                  timeId = 241,
+                                  reservationStatus = 1,
+                                  isReservable = true,
+                              )
+                          ),
+                  )
+              ),
+      )
+
+  private fun orders(id: Int, theme: String): CgyyOrdersPageResponse =
+      CgyyOrdersPageResponse(
+          content = listOf(CgyyOrderDto(id = id, theme = theme)),
+          totalElements = 1,
+          totalPages = 1,
+          size = 20,
+          number = 0,
+      )
+
+  /** 脚本化返回（延迟、结果），用于验证查询链的代际校验；延迟用 [delaySwallowingCancellation] 模拟真实网络层吞掉取消后仍返回旧结果。 */
+  private class ScriptedCgyyApi : CgyyApi() {
+    val dayInfoScript = mutableListOf<Pair<Long, Result<CgyyDayInfoResponse>>>()
+    val ordersScript = mutableListOf<Pair<Long, Result<CgyyOrdersPageResponse>>>()
+    val captchaScript = mutableListOf<Pair<Long, Result<CgyyClickWordCaptchaDto>>>()
+    var initialDelayMs = 0L
+    var dayInfoCalls = 0
+      private set
+
+    override suspend fun getVenueSites(): Result<List<CgyyVenueSiteDto>> {
+      if (initialDelayMs > 0) delaySwallowingCancellation(initialDelayMs)
+      return Result.success(
+          listOf(
+              CgyyVenueSiteDto(
+                  id = 4,
+                  siteName = "二层",
+                  venueName = "老主楼研讨室",
+                  campusName = "学院路校区",
+              ),
+              CgyyVenueSiteDto(
+                  id = 5,
+                  siteName = "三层",
+                  venueName = "老主楼研讨室",
+                  campusName = "学院路校区",
+              ),
+          )
+      )
+    }
+
+    override suspend fun getPurposeTypes(): Result<List<CgyyPurposeTypeDto>> =
+        Result.success(emptyList())
+
+    override suspend fun getDayInfo(
+        venueSiteId: Int,
+        date: String,
+    ): Result<CgyyDayInfoResponse> {
+      dayInfoCalls++
+      val script =
+          dayInfoScript.removeFirstOrNull()
+              ?: return Result.failure(IllegalStateException("未配置 dayInfo 响应"))
+      if (script.first > 0) delaySwallowingCancellation(script.first)
+      return script.second
+    }
+
+    override suspend fun getMyOrders(page: Int, size: Int): Result<CgyyOrdersPageResponse> {
+      val script =
+          ordersScript.removeFirstOrNull() ?: return Result.success(CgyyOrdersPageResponse())
+      if (script.first > 0) delaySwallowingCancellation(script.first)
+      return script.second
+    }
+
+    override suspend fun getClickWordCaptcha(): Result<CgyyClickWordCaptchaDto> {
+      val script =
+          captchaScript.removeFirstOrNull()
+              ?: return Result.failure(IllegalStateException("未配置验证码响应"))
+      if (script.first > 0) delaySwallowingCancellation(script.first)
+      return script.second
+    }
   }
 
   private class FakeCgyyApi : CgyyApi() {

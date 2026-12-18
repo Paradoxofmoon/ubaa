@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 
@@ -181,6 +182,66 @@ class ClassroomViewModelTest {
 
     assertNull(viewModel.selectedBuilding.value)
     assertEquals(listOf("教学楼A", "教学楼B"), viewModel.filteredData.value.keys.toList())
+  }
+
+  @Test
+  fun `stale query response does not overwrite newer campus switch`() = runTest {
+    setMainDispatcher(testScheduler)
+    val api =
+        object : ClassroomApi() {
+          override suspend fun queryClassrooms(
+              xqid: Int,
+              date: String,
+          ): Result<ClassroomQueryResponse> {
+            return if (xqid == 3) {
+              // 旧校区响应慢且吞掉取消
+              delaySwallowingCancellation(300)
+              Result.success(
+                  classroomResponse(
+                      mapOf(
+                          "旧校区楼" to
+                              listOf(
+                                  ClassroomInfo(
+                                      id = "9",
+                                      floorid = "o1",
+                                      name = "O-101",
+                                      kxsds = "1,2",
+                                  )
+                              )
+                      )
+                  )
+              )
+            } else {
+              delaySwallowingCancellation(10)
+              Result.success(
+                  classroomResponse(
+                      mapOf(
+                          "新校区楼" to
+                              listOf(
+                                  ClassroomInfo(
+                                      id = "8",
+                                      floorid = "n1",
+                                      name = "N-101",
+                                      kxsds = "1,2",
+                                  )
+                              )
+                      )
+                  )
+              )
+            }
+          }
+        }
+    val viewModel = ClassroomViewModel(api)
+
+    viewModel.setXqid(3)
+    runCurrent()
+    viewModel.setXqid(1)
+    advanceUntilIdle()
+
+    // 300ms 后才回来的旧校区结果被代际校验丢弃，不能把列表/筛选改回旧校区
+    assertEquals(listOf("新校区楼"), viewModel.availableBuildings.value)
+    assertEquals(listOf("新校区楼"), viewModel.filteredData.value.keys.toList())
+    assertNull(viewModel.selectedBuilding.value)
   }
 
   private fun setMainDispatcher(testScheduler: TestCoroutineScheduler) {

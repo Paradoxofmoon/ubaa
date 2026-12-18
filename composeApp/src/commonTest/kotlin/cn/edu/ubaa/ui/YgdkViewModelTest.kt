@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 
@@ -315,8 +316,145 @@ class YgdkViewModelTest {
     assertTrue(api.recordCallPages.isEmpty())
   }
 
+  @Test
+  fun `refreshAll while load more is in flight discards stale page`() = runTest {
+    setMainDispatcher(testScheduler)
+    val api = ScriptedYgdkApi()
+    api.overviewScript += 0L to Result.success(sampleOverview())
+    api.recordsScript[1] =
+        mutableListOf(
+            0L to Result.success(sampleRecordsPage(recordId = 1, hasMore = true)),
+            // 全量刷新时的第 1 页（快）
+            10L to Result.success(sampleRecordsPage(recordId = 3, hasMore = false)),
+        )
+    // 在途的「加载更多」第 2 页：慢且吞掉取消
+    api.recordsScript[2] =
+        mutableListOf(300L to Result.success(sampleRecordsPage(recordId = 2, hasMore = true)))
+    val viewModel = YgdkViewModel(api)
+
+    viewModel.ensureLoaded()
+    advanceUntilIdle()
+    assertEquals(listOf(1), viewModel.uiState.value.records.map { it.recordId })
+    assertTrue(viewModel.uiState.value.hasMore)
+
+    viewModel.loadMoreRecords()
+    runCurrent()
+    assertTrue(viewModel.uiState.value.isLoadingMore)
+
+    viewModel.refreshAll()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    // 旧分页 (recordId=2) 在 300ms 后才回来，不能追加到刷新后的列表，也不能把 page 写回 2。
+    assertEquals(listOf(3), state.records.map { it.recordId })
+    assertEquals(1, state.page)
+    assertFalse(state.isLoadingMore)
+    assertFalse(state.hasMore)
+    assertNull(state.loadError)
+  }
+
+  @Test
+  fun `duplicate clockin clicks while submitting are ignored`() = runTest {
+    setMainDispatcher(testScheduler)
+    val api = ScriptedYgdkApi()
+    api.overviewScript += 0L to Result.success(sampleOverview())
+    api.recordsScript[1] =
+        mutableListOf(
+            0L to Result.success(sampleRecordsPage(recordId = 1, hasMore = false)),
+            // 提交成功后 refreshAll 重新拉取
+            0L to Result.success(sampleRecordsPage(recordId = 1, hasMore = false)),
+        )
+    api.submitDelayMs = 100
+    val viewModel = YgdkViewModel(api)
+    viewModel.ensureLoaded()
+    advanceUntilIdle()
+
+    viewModel.submitClockin()
+    viewModel.submitClockin()
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.isSubmitting)
+    assertEquals(1, api.submitCalls)
+
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.isSubmitting)
+    assertEquals(1, api.submitCalls)
+    assertEquals("打卡成功", viewModel.uiState.value.submitMessage)
+
+    // 上一笔完成后允许再次提交
+    viewModel.submitClockin()
+    advanceUntilIdle()
+    assertEquals(2, api.submitCalls)
+  }
+
+  @Test
+  fun `resetLoadedState cancels in-flight refresh and discards late response`() = runTest {
+    setMainDispatcher(testScheduler)
+    val api = ScriptedYgdkApi()
+    api.overviewScript += 300L to Result.success(sampleOverview())
+    api.recordsScript[1] =
+        mutableListOf(300L to Result.success(sampleRecordsPage(recordId = 1, hasMore = true)))
+    val viewModel = YgdkViewModel(api)
+
+    viewModel.ensureLoaded()
+    runCurrent()
+    viewModel.resetLoadedState()
+    advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.overview)
+    assertTrue(state.records.isEmpty())
+    assertFalse(state.isLoading)
+    assertFalse(state.isLoadingMore)
+    assertNull(state.loadError)
+  }
+
   private fun setMainDispatcher(testScheduler: TestCoroutineScheduler) {
     Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+  }
+
+  /** 脚本化返回（延迟、结果）；延迟用 [delaySwallowingCancellation] 模拟吞取消。 */
+  private inner class ScriptedYgdkApi : YgdkApi() {
+    val overviewScript = mutableListOf<Pair<Long, Result<YgdkOverviewResponse>>>()
+    val recordsScript =
+        mutableMapOf<Int, MutableList<Pair<Long, Result<YgdkRecordsPageResponse>>>>()
+    var submitDelayMs = 0L
+    var submitCalls = 0
+      private set
+
+    override suspend fun getOverview(): Result<YgdkOverviewResponse> {
+      val script =
+          overviewScript.removeFirstOrNull()
+              ?: (0L to
+                  Result.success(
+                      YgdkOverviewResponse(
+                          summary = YgdkTermSummaryDto(termCount = 0),
+                          classifyId = 3,
+                          classifyName = "阳光体育",
+                      )
+                  ))
+      if (script.first > 0) delaySwallowingCancellation(script.first)
+      return script.second
+    }
+
+    override suspend fun getRecords(page: Int, size: Int): Result<YgdkRecordsPageResponse> {
+      val script =
+          recordsScript[page]?.removeFirstOrNull()
+              ?: (0L to Result.success(YgdkRecordsPageResponse(page = page, size = size)))
+      if (script.first > 0) delaySwallowingCancellation(script.first)
+      return script.second
+    }
+
+    override suspend fun submitClockin(
+        request: YgdkClockinSubmitRequest
+    ): Result<YgdkClockinSubmitResponse> {
+      submitCalls++
+      if (submitDelayMs > 0) delaySwallowingCancellation(submitDelayMs)
+      return Result.success(
+          YgdkClockinSubmitResponse(success = true, message = "打卡成功", recordId = 1)
+      )
+    }
   }
 
   private fun sampleOverview(
