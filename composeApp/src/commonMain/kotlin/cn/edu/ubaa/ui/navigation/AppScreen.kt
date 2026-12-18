@@ -20,6 +20,7 @@ enum class AppScreen {
   BYKC_CHOSEN,
   BYKC_STATISTICS,
   SIGNIN,
+  ATTENDANCE,
   CGYY_HOME,
   CGYY_RESERVE_PICKER,
   CGYY_RESERVE_FORM,
@@ -98,6 +99,7 @@ internal fun appScreenBottomTab(screen: AppScreen): BottomNavTab? =
       AppScreen.GRADE,
       AppScreen.COURSE_DETAIL,
       AppScreen.CLASSROOM_QUERY,
+      AppScreen.ATTENDANCE,
       AppScreen.SPOC_ASSIGNMENTS,
       AppScreen.SPOC_ASSIGNMENT_DETAIL,
       AppScreen.JUDGE_ASSIGNMENTS,
@@ -156,6 +158,7 @@ fun appScreenTitle(screen: AppScreen, gradeTermName: String? = null): String =
       AppScreen.BYKC_CHOSEN -> "我的课程"
       AppScreen.BYKC_STATISTICS -> "课程统计"
       AppScreen.SIGNIN -> "课程签到"
+      AppScreen.ATTENDANCE -> "考勤查询"
       AppScreen.CGYY_HOME -> "研讨室预约"
       AppScreen.CGYY_RESERVE_PICKER -> "预约研讨室"
       AppScreen.CGYY_RESERVE_FORM -> "填写预约信息"

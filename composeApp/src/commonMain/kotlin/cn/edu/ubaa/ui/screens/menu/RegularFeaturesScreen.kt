@@ -26,6 +26,7 @@ fun RegularFeaturesScreen(
     onGradeClick: () -> Unit,
     onBykcClick: () -> Unit,
     onClassroomClick: () -> Unit,
+    onAttendanceClick: () -> Unit,
     onSpocClick: () -> Unit,
     onJudgeClick: () -> Unit,
     onLibBookClick: () -> Unit,
@@ -66,6 +67,12 @@ fun RegularFeaturesScreen(
               title = "空教室查询",
               description = "查询各校区空闲教室",
               icon = LocalAppIcons.current.MeetingRoom,
+          ),
+          FeatureItem(
+              id = "attendance",
+              title = "考勤查询",
+              description = "查看各课程每次课的签到记录",
+              icon = LocalAppIcons.current.History,
           ),
           FeatureItem(
               id = "spoc",
@@ -125,6 +132,7 @@ fun RegularFeaturesScreen(
                 "grade" -> onGradeClick()
                 "bykc" -> onBykcClick()
                 "classroom" -> onClassroomClick()
+                "attendance" -> onAttendanceClick()
                 "spoc" -> onSpocClick()
                 "judge" -> onJudgeClick()
                 "libbook" -> onLibBookClick()

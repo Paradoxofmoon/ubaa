@@ -9,9 +9,13 @@ import cn.edu.ubaa.api.auth.userFacingMessageForCode
 import cn.edu.ubaa.api.extractSigninLoginNameFromUrl
 import cn.edu.ubaa.api.feature.SigninApiBackend
 import cn.edu.ubaa.api.resolveSigninRedirectUrl
+import cn.edu.ubaa.model.dto.AttendanceCourseDto
+import cn.edu.ubaa.model.dto.AttendanceRecordDto
+import cn.edu.ubaa.model.dto.AttendanceTermDto
 import cn.edu.ubaa.model.dto.SigninActionResponse
 import cn.edu.ubaa.model.dto.SigninClassDto
 import cn.edu.ubaa.model.dto.SigninStatusResponse
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -269,6 +273,118 @@ internal class LocalSigninApiBackend : SigninApiBackend {
     } catch (_: Exception) {
       Result.success(SigninActionResponse(code = 400, success = false, message = "签到失败，请稍后重试"))
     }
+  }
+
+  // ===== 考勤查询（iClass 8347 App 接口，复用同一 iClass 业务会话） =====
+
+  override suspend fun getAttendanceTerms(): Result<List<AttendanceTermDto>> =
+      attendanceGet(
+          url = "https://iclass.buaa.edu.cn:8347/app/course/get_base_school_year.action",
+          configure = { session ->
+            parameter("userId", session.userId)
+            parameter("type", "2")
+          },
+      ) { payload -> parseAttendancePayload(payload) { parseAttendanceTermList(it) } }
+
+  override suspend fun getAttendanceCourses(termCode: String): Result<List<AttendanceCourseDto>> =
+      attendanceGet(
+          url = "https://iclass.buaa.edu.cn:8347/app/choosecourse/get_myall_course.action",
+          configure = { session ->
+            parameter("user_type", "1")
+            parameter("id", session.userId)
+            parameter("xq_code", termCode)
+          },
+      ) { payload -> parseAttendancePayload(payload) { parseAttendanceCourseList(it) } }
+
+  override suspend fun getAttendanceDetail(courseId: String): Result<List<AttendanceRecordDto>> =
+      attendanceGet(
+          url = "https://iclass.buaa.edu.cn:8347/app/my/get_my_course_sign_detail.action",
+          configure = { session ->
+            parameter("id", session.userId)
+            parameter("courseId", courseId)
+            // 该接口的参考实现把 sessionId 放在查询参数上；请求头也照常带一份，两种校验方式都兼容。
+            parameter("sessionId", session.sessionId)
+          },
+      ) { payload -> parseAttendancePayload(payload) { parseAttendanceRecordList(it) } }
+
+  /**
+   * 考勤查询通用请求：复用签到模块的 iClass 业务会话（`sessionId` 请求头），失败语义与 [getTodayClasses] 一致：
+   * 未登录返回 unauthenticated；HTTP 非 200 / 非 JSON / 业务状态非成功时作废会话并重新登录一次后重试，
+   * 仍失败返回 [signinLoadFailedApiException]；`STATUS=2`（无数据）按空列表成功；取消异常透传。
+   */
+  private suspend fun <T> attendanceGet(
+      url: String,
+      allowRetry: Boolean = true,
+      configure: HttpRequestBuilder.(LocalSigninSession) -> Unit,
+      parse: (JsonObject) -> Result<T>,
+  ): Result<T> {
+    val authSession =
+        LocalAuthSessionStore.get() ?: return Result.failure(localUnauthenticatedApiException())
+    val signinSession =
+        try {
+          currentSession(authSession.studentId())
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          null
+        }
+    if (signinSession == null) {
+      return retryAttendanceOrFail(authSession, url, allowRetry, configure, parse)
+    }
+    return try {
+      val response =
+          LocalUpstreamClientProvider.shared().get(localUpstreamUrl(url)) {
+            header("sessionId", signinSession.sessionId)
+            header(HttpHeaders.Accept, "application/json")
+            this.configure(signinSession)
+          }
+      if (response.status != HttpStatusCode.OK) {
+        return retryAttendanceOrFail(authSession, url, allowRetry, configure, parse)
+      }
+      val payload =
+          try {
+            json.parseToJsonElement(response.bodyAsText()).jsonObject
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            return retryAttendanceOrFail(authSession, url, allowRetry, configure, parse)
+          }
+      val status = jsonStringValue(payload, "STATUS")
+      when {
+        status == STATUS_NO_SIGNIN_CLASSES -> parse(JsonObject(emptyMap()))
+        isStatusSuccess(payload) -> parse(payload)
+        status == null && payload["result"] is JsonArray -> parse(payload)
+        else -> retryAttendanceOrFail(authSession, url, allowRetry, configure, parse)
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      retryAttendanceOrFail(authSession, url, allowRetry, configure, parse)
+    }
+  }
+
+  private suspend fun <T> retryAttendanceOrFail(
+      authSession: LocalAuthSession,
+      url: String,
+      allowRetry: Boolean,
+      configure: HttpRequestBuilder.(LocalSigninSession) -> Unit,
+      parse: (JsonObject) -> Result<T>,
+  ): Result<T> {
+    if (allowRetry) {
+      invalidateSession(authSession.studentId())
+      val refreshed =
+          try {
+            currentSession(authSession.studentId())
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            null
+          }
+      if (refreshed != null) {
+        return attendanceGet(url, allowRetry = false, configure = configure, parse = parse)
+      }
+    }
+    return Result.failure(signinLoadFailedApiException())
   }
 
   /**

@@ -1,5 +1,6 @@
 package cn.edu.ubaa.ui.navigation
 
+import cn.edu.ubaa.ui.screens.attendance.AttendanceViewModel
 import cn.edu.ubaa.ui.screens.balance.BalanceAlertViewModel
 import cn.edu.ubaa.ui.screens.bus.BusViewModel
 import cn.edu.ubaa.ui.screens.bykc.BykcViewModel
@@ -32,6 +33,7 @@ internal class ScreenDataDeps(
     val bykc: BykcViewModel,
     val bykcAllCourses: () -> Boolean,
     val signin: SigninViewModel,
+    val attendance: AttendanceViewModel?,
     val cgyy: CgyyViewModel?,
     val sport: CgyyViewModel?,
     val bus: BusViewModel?,
@@ -61,6 +63,7 @@ internal fun onEnterScreen(screen: AppScreen, deps: ScreenDataDeps) {
     AppScreen.BYKC_CHOSEN -> deps.bykc.ensureChosenCoursesLoaded()
     AppScreen.BYKC_STATISTICS -> deps.bykc.ensureStatisticsLoaded()
     AppScreen.SIGNIN -> deps.signin.ensureTodayLoaded()
+    AppScreen.ATTENDANCE -> deps.attendance?.ensureLoaded()
     AppScreen.CGYY_HOME,
     AppScreen.CGYY_RESERVE_PICKER,
     AppScreen.CGYY_RESERVE_FORM -> deps.cgyy?.ensureInitialDataLoaded()
@@ -112,6 +115,7 @@ internal fun onRefreshScreen(screen: AppScreen, deps: ScreenDataDeps) {
     AppScreen.BYKC_CHOSEN -> deps.bykc.ensureChosenCoursesLoaded(forceRefresh = true)
     AppScreen.BYKC_STATISTICS -> deps.bykc.ensureStatisticsLoaded(forceRefresh = true)
     AppScreen.SIGNIN -> deps.signin.ensureTodayLoaded(forceRefresh = true)
+    AppScreen.ATTENDANCE -> deps.attendance?.loadTerms()
     AppScreen.CGYY_HOME,
     AppScreen.CGYY_RESERVE_PICKER,
     AppScreen.CGYY_RESERVE_FORM -> deps.cgyy?.ensureInitialDataLoaded(forceRefresh = true)

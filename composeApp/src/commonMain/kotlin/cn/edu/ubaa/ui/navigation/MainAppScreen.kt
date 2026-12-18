@@ -50,6 +50,7 @@ import cn.edu.ubaa.ui.screens.menu.*
 import cn.edu.ubaa.ui.screens.network.CampusNetUiState
 import cn.edu.ubaa.ui.screens.network.CampusNetViewModel
 import cn.edu.ubaa.ui.screens.schedule.ScheduleViewModel
+import cn.edu.ubaa.ui.screens.attendance.AttendanceViewModel
 import cn.edu.ubaa.ui.screens.signin.SigninViewModel
 import cn.edu.ubaa.ui.screens.spoc.SpocSortField
 import cn.edu.ubaa.ui.screens.spoc.SpocViewModel
@@ -175,6 +176,12 @@ fun MainAppScreen(
   val signinViewModel: SigninViewModel =
       viewModel(key = "signin-${userData.schoolid}") { SigninViewModel() }
   val signinUiState by signinViewModel.uiState.collectAsState()
+  val attendanceViewModel: AttendanceViewModel? =
+      if (currentScreen == AppScreen.ATTENDANCE) {
+        viewModel(key = "attendance-${userData.schoolid}") { AttendanceViewModel() }
+      } else {
+        null
+      }
   val evaluationViewModel: EvaluationViewModel? =
       if (currentScreen == AppScreen.EVALUATION) {
         viewModel(key = "evaluation") { EvaluationViewModel() }
@@ -372,6 +379,7 @@ fun MainAppScreen(
           bykc = bykcViewModel,
           bykcAllCourses = { bykcCourseFilters.requiresAllCourses() },
           signin = signinViewModel,
+          attendance = attendanceViewModel,
           cgyy = cgyyViewModel,
           sport = sportViewModel,
           bus = busViewModel,
@@ -504,6 +512,7 @@ fun MainAppScreen(
     // 常驻 ViewModel
     scheduleViewModel.resetLoadedState()
     signinViewModel.resetLoadedState()
+    attendanceViewModel?.resetLoadedState()
     spocViewModel.resetLoadedState()
     judgeViewModel.resetLoadedState()
     bykcViewModel.resetLoadedState()
@@ -587,6 +596,7 @@ fun MainAppScreen(
           examViewModel = examViewModel,
           gradeViewModel = gradeViewModel,
           signinViewModel = signinViewModel,
+          attendanceViewModel = attendanceViewModel,
           bykcViewModel = bykcViewModel,
           bykcCoursesState = bykcCoursesState,
           bykcDetailState = bykcDetailState,

@@ -14,6 +14,8 @@ import cn.edu.ubaa.model.dto.JudgeAssignmentSummaryDto
 import cn.edu.ubaa.model.dto.SpocAssignmentSummaryDto
 import cn.edu.ubaa.model.dto.UserInfo
 import cn.edu.ubaa.ui.common.util.rememberPlatformImagePicker
+import cn.edu.ubaa.ui.screens.attendance.AttendanceScreen
+import cn.edu.ubaa.ui.screens.attendance.AttendanceViewModel
 import cn.edu.ubaa.ui.screens.balance.BalanceAlertUiState
 import cn.edu.ubaa.ui.screens.bus.BusScreen
 import cn.edu.ubaa.ui.screens.bus.BusViewModel
@@ -126,6 +128,7 @@ internal class MainRouteDeps(
     val examViewModel: ExamViewModel?,
     val gradeViewModel: GradeViewModel?,
     val signinViewModel: SigninViewModel,
+    val attendanceViewModel: AttendanceViewModel?,
     val bykcViewModel: BykcViewModel,
     val bykcCoursesState: BykcCoursesUiState,
     val bykcDetailState: BykcCourseDetailUiState,
@@ -181,6 +184,7 @@ internal fun MainRouteContent(screen: AppScreen, deps: MainRouteDeps) {
     AppScreen.BYKC_CHOSEN,
     AppScreen.BYKC_STATISTICS,
     AppScreen.SIGNIN,
+    AppScreen.ATTENDANCE,
     AppScreen.CLASSROOM_QUERY,
     AppScreen.SPOC_ASSIGNMENTS,
     AppScreen.SPOC_ASSIGNMENT_DETAIL,
@@ -239,6 +243,7 @@ private fun HomeGroupRoute(screen: AppScreen, deps: MainRouteDeps) {
             onGradeClick = { deps.navigateTo(AppScreen.GRADE) },
             onBykcClick = { deps.navigateTo(AppScreen.BYKC_HOME) },
             onClassroomClick = { deps.navigateTo(AppScreen.CLASSROOM_QUERY) },
+            onAttendanceClick = { deps.navigateTo(AppScreen.ATTENDANCE) },
             onSpocClick = { deps.navigateTo(AppScreen.SPOC_ASSIGNMENTS) },
             onJudgeClick = { deps.navigateTo(AppScreen.JUDGE_ASSIGNMENTS) },
             onLibBookClick = { deps.navigateTo(AppScreen.LIBBOOK_HOME) },
@@ -302,6 +307,8 @@ private fun StudyGroupRoute(screen: AppScreen, deps: MainRouteDeps) {
         )
     AppScreen.BYKC_STATISTICS -> BykcStatisticsScreen(viewModel = deps.bykcViewModel)
     AppScreen.SIGNIN -> SigninScreen(viewModel = deps.signinViewModel)
+    AppScreen.ATTENDANCE ->
+        deps.attendanceViewModel?.let { AttendanceScreen(viewModel = it) }
     AppScreen.BYKC_COURSES ->
         BykcCoursesScreen(
             courses = deps.bykcCoursesState.courses,

@@ -163,5 +163,11 @@ class SigninViewModelTest {
       if (script.first > 0) delaySwallowingCancellation(script.first)
       return script.second
     }
+
+    override suspend fun getAttendanceTerms() = error("unused")
+
+    override suspend fun getAttendanceCourses(termCode: String) = error("unused")
+
+    override suspend fun getAttendanceDetail(courseId: String) = error("unused")
   }
 }
