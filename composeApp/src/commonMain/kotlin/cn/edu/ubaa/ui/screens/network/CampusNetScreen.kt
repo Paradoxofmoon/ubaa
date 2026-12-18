@@ -76,7 +76,7 @@ fun CampusNetScreen(
     modifier: Modifier = Modifier,
 ) {
   var showChannelPicker by remember { mutableStateOf(false) }
-  val pay = rememberPayLaunch(uiState.pendingCashierUrl)
+  val pay = rememberPayLaunch(uiState.pendingCashierUrl, uiState.pendingChannel)
 
   if (uiState.pendingCashierUrl != null && !uiState.payChannelPending) {
     SchemeTriggerWebView(
@@ -133,7 +133,7 @@ fun CampusNetScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
                 // 底部留出悬浮提示条的高度，避免最后一块内容被遮住
-                .padding(bottom = if (pay.notice(uiState.pendingChannel) != null) 72.dp else 0.dp),
+                .padding(bottom = if (pay.notice() != null) 72.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       // 顶部提示：登录结果 / 错误
@@ -182,7 +182,7 @@ fun CampusNetScreen(
 
     // 支付进度条：悬浮在屏幕底部，不随页面滚动。之前放在滚动内容末尾，
     // 登录后的页面比屏幕高，用户根本看不到「再试一次」，等于没有反馈。
-    pay.notice(uiState.pendingChannel)?.let { notice ->
+    pay.notice()?.let { notice ->
       Surface(
           color = MaterialTheme.colorScheme.surface,
           tonalElevation = 3.dp,

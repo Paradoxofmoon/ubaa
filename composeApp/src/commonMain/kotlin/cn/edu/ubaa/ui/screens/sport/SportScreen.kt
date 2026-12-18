@@ -190,7 +190,7 @@ fun SportScreen(
       // 场馆支付：cc-pay 收银台 → 隐藏 WebView 自动唤起微信/支付宝（复用校车/电费同款机制）
       // ccpayReady：等 cc-pay 会话后台预热完成 + 用户选定渠道后才渲染，避免收银台页无会话。
       val payCashierUrl = uiState.payCashierUrl
-      val pay = rememberPayLaunch(payCashierUrl)
+      val pay = rememberPayLaunch(payCashierUrl, uiState.payChannel)
       if (payCashierUrl != null && !uiState.payChannelPending && uiState.ccpayReady) {
         SchemeTriggerWebView(
             cashierUrl = payCashierUrl,
@@ -206,7 +206,6 @@ fun SportScreen(
       // 支付唤起反馈：首次唤起可能只打开微信不进支付页，这里可重放同一笔订单的 scheme
       PayLaunchNoticeDialog(
           pay = pay,
-          channel = uiState.payChannel,
           onDismiss = {
             pay.reset()
             viewModel.clearVenuePay()

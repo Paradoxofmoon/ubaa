@@ -63,7 +63,7 @@ fun BusScreen(
   // 支付：复用校园卡/电费同款隐藏 WebView，按用户选择的渠道自动唤起对应支付 App
   // ccpayReady：等 cc-pay 会话后台预热完成 + 用户选定渠道后才渲染收银台。
   val cashierUrl = uiState.pendingCashierUrl
-  val pay = rememberPayLaunch(cashierUrl)
+  val pay = rememberPayLaunch(cashierUrl, uiState.pendingChannel)
   if (cashierUrl != null && !uiState.payChannelPending && uiState.ccpayReady) {
     SchemeTriggerWebView(
         cashierUrl = cashierUrl,
@@ -195,7 +195,7 @@ fun BusScreen(
 
     // 支付唤起反馈：微信/支付宝首次唤起可能只打开 App 不进支付页，
     // 这里给出「没反应？再试一次」——重放同一笔订单的 scheme，不会重新下单。
-    pay.notice(uiState.pendingChannel)?.let { notice ->
+    pay.notice()?.let { notice ->
       Surface(
           color = MaterialTheme.colorScheme.surface,
           tonalElevation = 3.dp,

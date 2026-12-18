@@ -73,7 +73,11 @@ fun SchemeTriggerWebView(
   key(reloadCount) {
     // 每次重拉（新的 WebView）只认第一次 scheme：一次点击可能命中多个元素、触发多次 scheme 导航，
     // 若每次导航都排一个 1.2s 检查，一次重拉会被误算成多次、过早耗尽自动重试次数。
-    var attemptLaunched by remember { mutableStateOf(false) }
+    //
+    // 必须按 cashierUrl 重新记忆：同一组合内 cashierUrl 从 A 直接换成 B（中间没有 null 帧、
+    // reloadCount 仍为 0）时 key(0) 会复用旧 group；若 attemptLaunched 还是 true，B 的 scheme
+    // 会被当成「本轮已拉起过」直接消费掉，新订单永远唤不起支付 App。
+    var attemptLaunched by remember(cashierUrl) { mutableStateOf(false) }
     InAppWebView(
         url = cashierUrl,
         modifier = modifier,

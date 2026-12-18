@@ -59,7 +59,7 @@ fun payLaunchNotice(phase: PayLaunchPhase, channel: String?): PayNotice? {
 @Composable
 fun PayLaunchNoticeDialog(
     pay: PayLaunchState,
-    channel: String?,
+    channel: String? = null,
     onDismiss: () -> Unit,
 ) {
   if (pay.phase != PayLaunchPhase.Launched && pay.phase != PayLaunchPhase.Failed) return

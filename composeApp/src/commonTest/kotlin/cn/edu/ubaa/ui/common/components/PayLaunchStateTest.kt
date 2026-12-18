@@ -166,4 +166,47 @@ class PayLaunchStateTest {
     assertFalse(state.canRetry)
     assertEquals("知道了", state.notice("wx")?.actionLabel)
   }
+
+  @Test
+  fun `记住本轮渠道，收银台清理后提示条仍显示正确的支付 App`() {
+    val ali = PayLaunchState { true }
+    ali.start("ali")
+    ali.onSchemeTriggered("alipays://platformapi/startapp?appId=20000067")
+
+    assertEquals("ali", ali.channel)
+    // 收银台被清理后页面上的 pendingChannel 会被重置为 "wx"/null，调用方不再传 channel
+    val notice = ali.notice()!!
+    assertTrue(notice.text.contains("支付宝"), "支付宝订单不能显示成微信：${notice.text}")
+    assertFalse(notice.text.contains("微信"))
+
+    // 显式参数仍然优先（兼容旧调用方）
+    assertTrue(ali.notice("wx")!!.text.contains("微信"))
+
+    ali.reset()
+    assertNull(ali.channel)
+    assertNull(ali.notice())
+  }
+
+  @Test
+  fun `自动重拉达上限的失败文案使用记住的渠道`() {
+    val ali = PayLaunchState { true }
+    ali.start("ali")
+    ali.onSchemeTriggered("alipays://platformapi/startapp?appId=20000067")
+    ali.onDiagnose("自动重试已达上限，可点「再试一次」重放同一笔订单")
+
+    val notice = ali.notice()!!
+    assertEquals("再试一次", notice.actionLabel)
+    assertTrue(notice.text.contains("没能打开支付宝"), notice.text)
+    assertFalse(notice.text.contains("没能打开微信"), notice.text)
+  }
+
+  @Test
+  fun `开始新一轮支付会更新记住的渠道`() {
+    val fresh = PayLaunchState { true }
+    fresh.start("wx")
+    assertTrue(fresh.notice()!!.text.contains("正在拉起微信"))
+
+    fresh.start("ali")
+    assertTrue(fresh.notice()!!.text.contains("正在拉起支付宝"))
+  }
 }

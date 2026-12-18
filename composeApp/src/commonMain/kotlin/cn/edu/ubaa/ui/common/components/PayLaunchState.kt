@@ -42,15 +42,20 @@ class PayLaunchState internal constructor(private val opener: (String) -> Boolea
   var lastScheme by mutableStateOf<String?>(null)
     private set
 
+  /** 本轮选中的支付渠道（wx / ali）。 */
+  var channel: String? by mutableStateOf(null)
+    private set
+
   /** 收银台落到了 cc-pay 登录页（校园支付 SSO 会话不可用，此时必然唤不起支付 App）。 */
   var loginRequired by mutableStateOf(false)
     private set
 
   /** 新一轮支付开始（收银台地址就绪）。 */
-  fun start() {
+  fun start(channel: String? = null) {
     phase = PayLaunchPhase.Launching
     lastScheme = null
     loginRequired = false
+    this.channel = channel
   }
 
   /** 接 [SchemeTriggerWebView] 的 onDiagnose。 */
@@ -95,6 +100,7 @@ class PayLaunchState internal constructor(private val opener: (String) -> Boolea
     phase = PayLaunchPhase.Idle
     lastScheme = null
     loginRequired = false
+    channel = null
   }
 
   /**
@@ -118,16 +124,19 @@ class PayLaunchState internal constructor(private val opener: (String) -> Boolea
    *
    * 重试都复用同一笔订单，不会因为「旧单未关闭」而下单失败。
    *
-   * @param channel wx / ali
+   * @param channel wx / ali；省略时用本轮 [start] 记住的渠道——收银台清理后页面上的 pendingChannel 会被重置为 null/"wx"，
+   *   若每次都用页面上的值，支付宝订单的提示条会被显示成「微信」。
    */
-  fun notice(channel: String?): PayNotice? {
-    val base = payLaunchNotice(phase, channel) ?: return null
+  fun notice(channel: String? = null): PayNotice? {
+    val effectiveChannel = channel ?: this.channel
+    val base = payLaunchNotice(phase, effectiveChannel) ?: return null
     return when {
       !canRetry -> base
       phase == PayLaunchPhase.Launched -> base.copy(actionLabel = "没反应？再试一次")
       else ->
           base.copy(
-              text = "没能打开${payAppName(channel)}。可点「再试一次」重放同一笔订单，或改用微信小程序缴费。",
+              text =
+                  "没能打开${payAppName(effectiveChannel)}。可点「再试一次」重放同一笔订单，或改用微信小程序缴费。",
               actionLabel = "再试一次",
           )
     }
@@ -140,11 +149,14 @@ class PayLaunchState internal constructor(private val opener: (String) -> Boolea
  * 状态不随 [cashierUrl] 消失而销毁：收银台 WebView 被清理后，「再试一次」仍需重放同一笔订单。 新的收银台地址到来时才重置为「正在拉起」。
  *
  * @param cashierUrl 当前收银台地址；null 表示本轮支付已结束（状态保留，直到调用 [PayLaunchState.reset]）。
+ * @param channel 本轮选中的支付渠道（wx / ali），会被 [PayLaunchState] 记住，供提示条在收银台清理后仍显示正确的支付 App。
  */
 @Composable
-fun rememberPayLaunch(cashierUrl: String?): PayLaunchState {
+fun rememberPayLaunch(cashierUrl: String?, channel: String? = null): PayLaunchState {
   val opener = rememberPayOpener()
   val state = remember { PayLaunchState(opener) }
-  LaunchedEffect(cashierUrl) { if (cashierUrl != null) state.start() }
+  // 渠道放在 key 里：场馆/抢场先拿到收银台 URL、再弹渠道选择，选完后 channel 变化需要重新记下；
+  // 同时把「重新加载」重置成同一笔订单刚开始的状态（尚未拉起，无副作用）。
+  LaunchedEffect(cashierUrl, channel) { if (cashierUrl != null) state.start(channel) }
   return state
 }

@@ -45,7 +45,7 @@ fun CardScreen(
   val cashierUrl = uiState.pendingCashierUrl
   val channel = uiState.pendingChannel
   // 支付唤起状态统一收口：阶段、捕获到的 scheme、收银台落登录页、「再试一次」
-  val pay = rememberPayLaunch(cashierUrl)
+  val pay = rememberPayLaunch(cashierUrl, channel)
   val openPayScheme = rememberPayOpener()
   // 用户点"确认支付"后，用不可见 WebView 加载真实收银台页(cashier.cc-pay.cn)，
   // 并注入 JS 自动点击用户选定的支付方式(微信/支付宝)，由收银台页 JS 触发 scheme 唤起支付 App。
@@ -185,7 +185,7 @@ fun CardScreen(
     )
 
     // 支付唤起状态：只给用户三态反馈，技术细节走日志（见 PayLaunchFeedback）
-    pay.notice(channel)?.let { notice ->
+    pay.notice()?.let { notice ->
       Box(
           modifier =
               Modifier.align(Alignment.TopCenter)

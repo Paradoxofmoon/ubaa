@@ -55,7 +55,7 @@ fun ElectricityScreen(
 
   val cashierUrl = uiState.pendingCashierUrl
   val channel = uiState.pendingChannel
-  val pay = rememberPayLaunch(cashierUrl)
+  val pay = rememberPayLaunch(cashierUrl, channel)
   val payLog = remember { StringBuilder() }
   val openPayScheme = rememberPayOpener()
 
@@ -119,7 +119,6 @@ fun ElectricityScreen(
 
     PayStatusTray(
         pay = pay,
-        channel = channel,
         onDismiss = {
           pay.reset()
           onClearPendingPay()
@@ -156,8 +155,8 @@ fun ElectricityScreen(
  * 「已唤起」阶段给的是重放同一笔订单 scheme 的「没反应？再试一次」——微信 WAP 支付首次唤起 可能只打开微信不进支付页，重试必须复用同一笔订单，不能重新下单。
  */
 @Composable
-private fun PayStatusTray(pay: PayLaunchState, channel: String?, onDismiss: () -> Unit) {
-  val notice = pay.notice(channel) ?: return
+private fun PayStatusTray(pay: PayLaunchState, onDismiss: () -> Unit) {
+  val notice = pay.notice() ?: return
   Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
       InlineNotice(
