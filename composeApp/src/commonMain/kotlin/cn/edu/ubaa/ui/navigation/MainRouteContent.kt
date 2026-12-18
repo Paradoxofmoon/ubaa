@@ -351,6 +351,9 @@ private fun StudyGroupRoute(screen: AppScreen, deps: MainRouteDeps) {
                 deps.bykcViewModel.signCourse(it, null, null, 2) { _, _ -> }
               }
             },
+            onRetry = {
+              deps.selectedBykcCourseId?.let { deps.bykcViewModel.loadCourseDetail(it) }
+            },
             onClearMessage = { deps.bykcViewModel.clearOperationMessage() },
         )
     AppScreen.BYKC_CHOSEN ->
