@@ -36,8 +36,8 @@ import kotlinx.coroutines.test.runTest
  * - 业务/鉴权失败会作废 iClass 会话并重新登录一次后重试；仍失败返回失败
  * - 响应结构异常可见失败；取消异常透传
  *
- * 接口协议依据：8347 `get_base_school_year.action` / `get_myall_course.action` / `get_my_course_sign_detail.action`
- * （见手头逆向报告 §2.1-2.3 与开源实现交叉核对）。
+ * 接口协议依据：8347 `get_base_school_year.action` / `get_myall_course.action` /
+ * `get_my_course_sign_detail.action` （见手头逆向报告 §2.1-2.3 与开源实现交叉核对）。
  */
 class LocalAttendanceApiBackendTest {
   @BeforeTest
@@ -73,88 +73,86 @@ class LocalAttendanceApiBackendTest {
 
   @Test
   fun `attendance terms courses and detail parse through iclass app api`() = runTest {
-    val engine =
-        MockEngine { request ->
-          when {
-            request.url.host == "iclass.buaa.edu.cn" &&
-                request.url.port == 8346 &&
-                request.url.parameters["type"] == "jumpMyCenter" ->
-                respond(
-                    content = ByteReadChannel(""),
-                    status = HttpStatusCode.Found,
-                    headers =
-                        headersOf(
-                            HttpHeaders.Location,
-                            "https://iclass.buaa.edu.cn:8346/?loginName=$LOGIN_NAME&type=jumpMyCenter#/MyCenter",
-                        ),
-                )
-            request.url.port == 8347 &&
-                request.url.encodedPath == "/app/user/login.action" -> {
-              assertEquals(LOGIN_NAME, request.url.parameters["phone"])
-              respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
-            }
-            request.url.port == 8347 &&
-                request.url.encodedPath == "/app/course/get_base_school_year.action" -> {
-              assertEquals("user-1", request.url.parameters["userId"])
-              assertEquals("2", request.url.parameters["type"])
-              assertEquals("session-1", request.headers["sessionId"])
-              respondJson(
-                  """
-                  {
-                    "STATUS": "0",
-                    "result": [
-                      {"code":"2026202701","name":"2026年秋季","yearStatus":"1","beginDate":"2026-09-07","endDate":"2027-01-17"},
-                      {"code":"202520261","name":"2025年秋季","yearStatus":"0"}
-                    ]
-                  }
-                  """
-                      .trimIndent()
-              )
-            }
-            request.url.port == 8347 &&
-                request.url.encodedPath == "/app/choosecourse/get_myall_course.action" -> {
-              assertEquals("1", request.url.parameters["user_type"])
-              assertEquals("user-1", request.url.parameters["id"])
-              assertEquals("2026202701", request.url.parameters["xq_code"])
-              assertEquals("session-1", request.headers["sessionId"])
-              respondJson(
-                  """
-                  {
-                    "STATUS": "0",
-                    "result": [
-                      {"course_id":"97792","course_name":"软物质科学导论","teacher_name":"张三"},
-                      {"course_id":"97792","course_name":"软物质科学导论","teacher_name":"张三"},
-                      {"course_id":"","course_name":"脏数据"},
-                      {"course_id":"96096","course_name":"","teacher_name":""}
-                    ]
-                  }
-                  """
-                      .trimIndent()
-              )
-            }
-            request.url.port == 8347 &&
-                request.url.encodedPath == "/app/my/get_my_course_sign_detail.action" -> {
-              assertEquals("user-1", request.url.parameters["id"])
-              assertEquals("97792", request.url.parameters["courseId"])
-              assertEquals("session-1", request.url.parameters["sessionId"])
-              assertEquals("session-1", request.headers["sessionId"])
-              respondJson(
-                  """
-                  {
-                    "STATUS": "0",
-                    "result": [
-                      {"courseSchedId":"cs-2","teachTime":"2026-12-18","classBeginTime":"2026-12-18 18:50:00","classEndTime":"2026-12-18 21:25:00","signStatus":"1"},
-                      {"courseSchedId":"cs-1","teachTime":"20261211","classBeginTime":"8:00:00","classEndTime":"9:35","signStatus":0},
-                      {"courseSchedId":"cs-0","teachTime":"2026-12-04 00:00:00","classBeginTime":"","classEndTime":"","signStatus":"2"}
-                    ]
-                  }
-                  """
-                      .trimIndent()
-              )
-            }
-            else -> error("Unexpected url: ${request.url}")
-          }
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$LOGIN_NAME&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.port == 8347 && request.url.encodedPath == "/app/user/login.action" -> {
+          assertEquals(LOGIN_NAME, request.url.parameters["phone"])
+          respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
         }
+        request.url.port == 8347 &&
+            request.url.encodedPath == "/app/course/get_base_school_year.action" -> {
+          assertEquals("user-1", request.url.parameters["userId"])
+          assertEquals("2", request.url.parameters["type"])
+          assertEquals("session-1", request.headers["sessionId"])
+          respondJson(
+              """
+              {
+                "STATUS": "0",
+                "result": [
+                  {"code":"2026202701","name":"2026年秋季","yearStatus":"1","beginDate":"2026-09-07","endDate":"2027-01-17"},
+                  {"code":"202520261","name":"2025年秋季","yearStatus":"0"}
+                ]
+              }
+              """
+                  .trimIndent()
+          )
+        }
+        request.url.port == 8347 &&
+            request.url.encodedPath == "/app/choosecourse/get_myall_course.action" -> {
+          assertEquals("1", request.url.parameters["user_type"])
+          assertEquals("user-1", request.url.parameters["id"])
+          assertEquals("2026202701", request.url.parameters["xq_code"])
+          assertEquals("session-1", request.headers["sessionId"])
+          respondJson(
+              """
+              {
+                "STATUS": "0",
+                "result": [
+                  {"course_id":"97792","course_name":"软物质科学导论","teacher_name":"张三"},
+                  {"course_id":"97792","course_name":"软物质科学导论","teacher_name":"张三"},
+                  {"course_id":"","course_name":"脏数据"},
+                  {"course_id":"96096","course_name":"","teacher_name":""}
+                ]
+              }
+              """
+                  .trimIndent()
+          )
+        }
+        request.url.port == 8347 &&
+            request.url.encodedPath == "/app/my/get_my_course_sign_detail.action" -> {
+          assertEquals("user-1", request.url.parameters["id"])
+          assertEquals("97792", request.url.parameters["courseId"])
+          assertEquals("session-1", request.url.parameters["sessionId"])
+          assertEquals("session-1", request.headers["sessionId"])
+          respondJson(
+              """
+              {
+                "STATUS": "0",
+                "result": [
+                  {"courseSchedId":"cs-2","teachTime":"2026-12-18","classBeginTime":"2026-12-18 18:50:00","classEndTime":"2026-12-18 21:25:00","signStatus":"1"},
+                  {"courseSchedId":"cs-1","teachTime":"20261211","classBeginTime":"8:00:00","classEndTime":"9:35","signStatus":0},
+                  {"courseSchedId":"cs-0","teachTime":"2026-12-04 00:00:00","classBeginTime":"","classEndTime":"","signStatus":"2"}
+                ]
+              }
+              """
+                  .trimIndent()
+          )
+        }
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
     useMockUpstream(engine)
 
     val api = SigninApi()
@@ -199,33 +197,31 @@ class LocalAttendanceApiBackendTest {
 
   @Test
   fun `attendance status 2 means empty data success`() = runTest {
-    val engine =
-        MockEngine { request ->
-          when {
-            request.url.host == "iclass.buaa.edu.cn" &&
-                request.url.port == 8346 &&
-                request.url.parameters["type"] == "jumpMyCenter" ->
-                respond(
-                    content = ByteReadChannel(""),
-                    status = HttpStatusCode.Found,
-                    headers =
-                        headersOf(
-                            HttpHeaders.Location,
-                            "https://iclass.buaa.edu.cn:8346/?loginName=$LOGIN_NAME&type=jumpMyCenter#/MyCenter",
-                        ),
-                )
-            request.url.port == 8347 &&
-                request.url.encodedPath == "/app/user/login.action" ->
-                respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
-            request.url.encodedPath == "/app/course/get_base_school_year.action" ->
-                respondJson("""{"STATUS":"2"}""")
-            request.url.encodedPath == "/app/choosecourse/get_myall_course.action" ->
-                respondJson("""{"STATUS":"2"}""")
-            request.url.encodedPath == "/app/my/get_my_course_sign_detail.action" ->
-                respondJson("""{"STATUS":"2"}""")
-            else -> error("Unexpected url: ${request.url}")
-          }
-        }
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$LOGIN_NAME&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.port == 8347 && request.url.encodedPath == "/app/user/login.action" ->
+            respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
+        request.url.encodedPath == "/app/course/get_base_school_year.action" ->
+            respondJson("""{"STATUS":"2"}""")
+        request.url.encodedPath == "/app/choosecourse/get_myall_course.action" ->
+            respondJson("""{"STATUS":"2"}""")
+        request.url.encodedPath == "/app/my/get_my_course_sign_detail.action" ->
+            respondJson("""{"STATUS":"2"}""")
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
     useMockUpstream(engine)
 
     val api = SigninApi()
@@ -238,42 +234,38 @@ class LocalAttendanceApiBackendTest {
   fun `attendance re-login once and retry on auth failure`() = runTest {
     var loginCalls = 0
     var termsCalls = 0
-    val engine =
-        MockEngine { request ->
-          when {
-            request.url.host == "iclass.buaa.edu.cn" &&
-                request.url.port == 8346 &&
-                request.url.parameters["type"] == "jumpMyCenter" ->
-                respond(
-                    content = ByteReadChannel(""),
-                    status = HttpStatusCode.Found,
-                    headers =
-                        headersOf(
-                            HttpHeaders.Location,
-                            "https://iclass.buaa.edu.cn:8346/?loginName=$LOGIN_NAME&type=jumpMyCenter#/MyCenter",
-                        ),
-                )
-            request.url.port == 8347 &&
-                request.url.encodedPath == "/app/user/login.action" -> {
-              loginCalls++
-              respondJson(
-                  """{"STATUS":0,"result":{"id":"user-1","sessionId":"session-$loginCalls"}}"""
-              )
-            }
-            request.url.encodedPath == "/app/course/get_base_school_year.action" -> {
-              termsCalls++
-              val session = request.headers["sessionId"]
-              if (session == "session-1") {
-                respondJson("""{"STATUS":"1","ERRCODE":"110","ERRMSG":"用户未登录"}""")
-              } else {
-                respondJson(
-                    """{"STATUS":"0","result":[{"code":"2026202701","name":"2026年秋季","yearStatus":"1"}]}"""
-                )
-              }
-            }
-            else -> error("Unexpected url: ${request.url}")
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$LOGIN_NAME&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.port == 8347 && request.url.encodedPath == "/app/user/login.action" -> {
+          loginCalls++
+          respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-$loginCalls"}}""")
+        }
+        request.url.encodedPath == "/app/course/get_base_school_year.action" -> {
+          termsCalls++
+          val session = request.headers["sessionId"]
+          if (session == "session-1") {
+            respondJson("""{"STATUS":"1","ERRCODE":"110","ERRMSG":"用户未登录"}""")
+          } else {
+            respondJson(
+                """{"STATUS":"0","result":[{"code":"2026202701","name":"2026年秋季","yearStatus":"1"}]}"""
+            )
           }
         }
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
     useMockUpstream(engine)
 
     val result = SigninApi().getAttendanceTerms()
@@ -285,29 +277,27 @@ class LocalAttendanceApiBackendTest {
 
   @Test
   fun `attendance malformed result fails visibly`() = runTest {
-    val engine =
-        MockEngine { request ->
-          when {
-            request.url.host == "iclass.buaa.edu.cn" &&
-                request.url.port == 8346 &&
-                request.url.parameters["type"] == "jumpMyCenter" ->
-                respond(
-                    content = ByteReadChannel(""),
-                    status = HttpStatusCode.Found,
-                    headers =
-                        headersOf(
-                            HttpHeaders.Location,
-                            "https://iclass.buaa.edu.cn:8346/?loginName=$LOGIN_NAME&type=jumpMyCenter#/MyCenter",
-                        ),
-                )
-            request.url.port == 8347 &&
-                request.url.encodedPath == "/app/user/login.action" ->
-                respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
-            request.url.encodedPath == "/app/course/get_base_school_year.action" ->
-                respondJson("""{"STATUS":"0","result":"oops"}""")
-            else -> error("Unexpected url: ${request.url}")
-          }
-        }
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$LOGIN_NAME&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.port == 8347 && request.url.encodedPath == "/app/user/login.action" ->
+            respondJson("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}""")
+        request.url.encodedPath == "/app/course/get_base_school_year.action" ->
+            respondJson("""{"STATUS":"0","result":"oops"}""")
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
     useMockUpstream(engine)
 
     val result = SigninApi().getAttendanceTerms()

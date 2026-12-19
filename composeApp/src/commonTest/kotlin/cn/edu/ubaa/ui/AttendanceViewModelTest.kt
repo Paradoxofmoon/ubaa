@@ -11,7 +11,6 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -36,8 +35,7 @@ class AttendanceViewModelTest {
     setMainDispatcher(testScheduler)
     val backend = ScriptedAttendanceBackend()
     backend.termScript +=
-        0L to
-            Result.success(listOf(term("202520261"), term("2026202701", current = true)))
+        0L to Result.success(listOf(term("202520261"), term("2026202701", current = true)))
     backend.courseScript += 0L to Result.success(listOf(course("c1", "软物质科学导论")))
     val viewModel = createViewModel(backend)
 
@@ -56,8 +54,7 @@ class AttendanceViewModelTest {
   fun `switching term discards stale courses response`() = runTest {
     setMainDispatcher(testScheduler)
     val backend = ScriptedAttendanceBackend()
-    backend.termScript +=
-        0L to Result.success(listOf(term("A", current = true), term("B")))
+    backend.termScript += 0L to Result.success(listOf(term("A", current = true), term("B")))
     backend.courseScript += 300L to Result.success(listOf(course("a1")))
     backend.courseScript += 10L to Result.success(listOf(course("b1")))
     val viewModel = createViewModel(backend)
@@ -167,7 +164,11 @@ class AttendanceViewModelTest {
     backend.termScript += 0L to Result.success(listOf(term("A", current = true)))
     backend.courseScript += 0L to Result.success(listOf(course("c1")))
     backend.detailScript +=
-        Triple(300L, "c1", Result.success(listOf(record("old", "2026-12-01", "08:00", "09:35", "0"))))
+        Triple(
+            300L,
+            "c1",
+            Result.success(listOf(record("old", "2026-12-01", "08:00", "09:35", "0"))),
+        )
     backend.courseScript += 0L to Result.success(emptyList())
     val viewModel = createViewModel(backend)
 
@@ -210,8 +211,7 @@ class AttendanceViewModelTest {
   private class ScriptedAttendanceBackend : SigninApiBackend {
     val termScript = mutableListOf<Pair<Long, Result<List<AttendanceTermDto>>>>()
     val courseScript = mutableListOf<Pair<Long, Result<List<AttendanceCourseDto>>>>()
-    val detailScript =
-        mutableListOf<Triple<Long, String, Result<List<AttendanceRecordDto>>>>()
+    val detailScript = mutableListOf<Triple<Long, String, Result<List<AttendanceRecordDto>>>>()
     val courseCalls = mutableListOf<String>()
     val detailCalls = mutableListOf<String>()
     var termCalls = 0
@@ -224,9 +224,7 @@ class AttendanceViewModelTest {
       return result
     }
 
-    override suspend fun getAttendanceCourses(
-        termCode: String
-    ): Result<List<AttendanceCourseDto>> {
+    override suspend fun getAttendanceCourses(termCode: String): Result<List<AttendanceCourseDto>> {
       courseCalls += termCode
       val (delayMs, result) =
           courseScript.removeFirstOrNull() ?: (0L to Result.success(emptyList()))
@@ -234,9 +232,7 @@ class AttendanceViewModelTest {
       return result
     }
 
-    override suspend fun getAttendanceDetail(
-        courseId: String
-    ): Result<List<AttendanceRecordDto>> {
+    override suspend fun getAttendanceDetail(courseId: String): Result<List<AttendanceRecordDto>> {
       detailCalls += courseId
       val (delayMs, _, result) =
           detailScript.removeFirstOrNull() ?: Triple(0L, "", Result.success(emptyList()))

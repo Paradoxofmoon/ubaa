@@ -65,9 +65,7 @@ fun AttendanceScreen(viewModel: AttendanceViewModel, modifier: Modifier = Modifi
           contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
       ) {
         Text(
-            text =
-                uiState.selectedTerm?.name
-                    ?: if (uiState.terms.isLoading) "加载学期…" else "选择学期",
+            text = uiState.selectedTerm?.name ?: if (uiState.terms.isLoading) "加载学期…" else "选择学期",
         )
         Spacer(Modifier.width(4.dp))
         Icon(LocalAppIcons.current.ArrowDropDown, contentDescription = "切换学期")
@@ -88,8 +86,7 @@ fun AttendanceScreen(viewModel: AttendanceViewModel, modifier: Modifier = Modifi
 
     Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
       when {
-        uiState.terms.isLoading && !uiState.terms.hasData ->
-            LoadingBlock(text = "正在加载学期…")
+        uiState.terms.isLoading && !uiState.terms.hasData -> LoadingBlock(text = "正在加载学期…")
         uiState.terms.error != null && !uiState.terms.hasData ->
             EmptyState(
                 title = "考勤查询加载失败",
@@ -180,8 +177,7 @@ private fun AttendanceCourseCard(
 ) {
   Card(
       modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
-      colors =
-          CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
       elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
   ) {
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
@@ -286,14 +282,12 @@ private fun AttendanceRecordRow(record: AttendanceRecordDto, now: LocalDateTime)
             MaterialTheme.colorScheme.primaryContainer to
                 MaterialTheme.colorScheme.onPrimaryContainer
         AttendanceRecordStatus.Missed ->
-            MaterialTheme.colorScheme.errorContainer to
-                MaterialTheme.colorScheme.onErrorContainer
+            MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
         AttendanceRecordStatus.Pending ->
             MaterialTheme.colorScheme.secondaryContainer to
                 MaterialTheme.colorScheme.onSecondaryContainer
         AttendanceRecordStatus.Unknown ->
-            MaterialTheme.colorScheme.surfaceVariant to
-                MaterialTheme.colorScheme.onSurfaceVariant
+            MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
       }
   Row(
       modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -321,7 +315,11 @@ private fun AttendanceRecordRow(record: AttendanceRecordDto, now: LocalDateTime)
 }
 
 @Composable
-private fun AttendanceChip(text: String, container: androidx.compose.ui.graphics.Color, content: androidx.compose.ui.graphics.Color) {
+private fun AttendanceChip(
+    text: String,
+    container: androidx.compose.ui.graphics.Color,
+    content: androidx.compose.ui.graphics.Color,
+) {
   Surface(color = container, contentColor = content, shape = RoundedCornerShape(8.dp)) {
     Text(
         text = text,

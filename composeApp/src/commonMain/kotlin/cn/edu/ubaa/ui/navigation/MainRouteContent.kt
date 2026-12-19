@@ -307,8 +307,7 @@ private fun StudyGroupRoute(screen: AppScreen, deps: MainRouteDeps) {
         )
     AppScreen.BYKC_STATISTICS -> BykcStatisticsScreen(viewModel = deps.bykcViewModel)
     AppScreen.SIGNIN -> SigninScreen(viewModel = deps.signinViewModel)
-    AppScreen.ATTENDANCE ->
-        deps.attendanceViewModel?.let { AttendanceScreen(viewModel = it) }
+    AppScreen.ATTENDANCE -> deps.attendanceViewModel?.let { AttendanceScreen(viewModel = it) }
     AppScreen.BYKC_COURSES ->
         BykcCoursesScreen(
             courses = deps.bykcCoursesState.courses,

@@ -36,8 +36,8 @@ data class AttendanceUiState(
 /**
  * 考勤查询（iClass）：学期 → 课程 → 某门课的每次课考勤明细。
  *
- * 竞态处理与其它页面一致：每次加载带代际号，切换学期/展开课程/重置后旧响应一律丢弃
- * （shared 网络层会把 CancellationException 吞成旧结果继续回调，只靠 cancel 不够）。
+ * 竞态处理与其它页面一致：每次加载带代际号，切换学期/展开课程/重置后旧响应一律丢弃 （shared 网络层会把 CancellationException 吞成旧结果继续回调，只靠 cancel
+ * 不够）。
  */
 class AttendanceViewModel(
     private val signinApi: SigninApi = SigninApi(),
@@ -93,11 +93,11 @@ class AttendanceViewModel(
                   return@onSuccess
                 }
                 val previousCode =
-                    _uiState.value.selectedTermCode?.takeIf { code -> terms.any { it.code == code } }
+                    _uiState.value.selectedTermCode?.takeIf { code ->
+                      terms.any { it.code == code }
+                    }
                 val selected =
-                    previousCode
-                        ?: terms.firstOrNull { it.current }?.code
-                        ?: terms.first().code
+                    previousCode ?: terms.firstOrNull { it.current }?.code ?: terms.first().code
                 _uiState.value =
                     _uiState.value.copy(
                         terms = _uiState.value.terms.success(terms),
@@ -198,8 +198,7 @@ class AttendanceViewModel(
                 if (generation != coursesGeneration) return@onFailure
                 _uiState.value =
                     _uiState.value.copy(
-                        courses =
-                            _uiState.value.courses.failure(error.message ?: "课程列表加载失败")
+                        courses = _uiState.value.courses.failure(error.message ?: "课程列表加载失败")
                     )
               }
         }

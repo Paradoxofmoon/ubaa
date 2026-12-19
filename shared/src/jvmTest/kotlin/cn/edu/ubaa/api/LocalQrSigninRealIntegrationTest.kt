@@ -32,12 +32,12 @@ import org.junit.Assume.assumeTrue
  *
  * 目的不是交付功能，而是**证明可行再动手写正式代码**。判定标准（交接包 §3.1）：
  *
- * | 现象                                | 判定                                   |
- * |-----------------------------------|--------------------------------------|
- * | `STATUS=0`                        | 完全打通，Phase 1 继续                      |
+ * | 现象                                | 判定                                                     |
+ * |-----------------------------------|--------------------------------------------------------|
+ * | `STATUS=0`                        | 完全打通，Phase 1 继续                                        |
  * | body 为空 / 仅 `\r\n`                | 鉴权可能 OK，但二维码已过期（signId 无效 / timestamp 超时），换一张课上实时二维码重试 |
- * | `ERRCODE=110` / 「用户未登录」 / 302 SSO | **cookie 鉴权不通过 → 转方案 A（WebView 兜底）** |
- * | 其他 JSON 报错                        | 协议通了，按业务文案处理                         |
+ * | `ERRCODE=110` / 「用户未登录」 / 302 SSO | **cookie 鉴权不通过 → 转方案 A（WebView 兜底）**                   |
+ * | 其他 JSON 报错                        | 协议通了，按业务文案处理                                           |
  *
  * 运行方式：
  *
@@ -166,8 +166,8 @@ class LocalQrSigninRealIntegrationTest {
    *
    * 实测（2026-12-18 教室大屏二维码）文本形如：
    * `http://iclass.buaa.edu.cn:8081/app/course/stu_scan_sign.action?courseSchedId=2547463&timestamp=1797591086583`
-   * 只取 `stu_scan_sign.action` 之后的路径与 query（丢弃二维码里的 scheme/host/port，防钓鱼），
-   * 拼到固定基址 [webBase] 后追加 `id=<本人userId>`，保持原有参数顺序；同时兼容旧的 `signId` 参数格式。
+   * 只取 `stu_scan_sign.action` 之后的路径与 query（丢弃二维码里的 scheme/host/port，防钓鱼）， 拼到固定基址 [webBase] 后追加
+   * `id=<本人userId>`，保持原有参数顺序；同时兼容旧的 `signId` 参数格式。
    */
   private fun buildSubmitUrl(rawText: String, userId: String): String {
     val trimmed = rawText.trim()

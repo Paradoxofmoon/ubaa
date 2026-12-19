@@ -284,7 +284,9 @@ internal class LocalSigninApiBackend : SigninApiBackend {
             parameter("userId", session.userId)
             parameter("type", "2")
           },
-      ) { payload -> parseAttendancePayload(payload) { parseAttendanceTermList(it) } }
+      ) { payload ->
+        parseAttendancePayload(payload) { parseAttendanceTermList(it) }
+      }
 
   override suspend fun getAttendanceCourses(termCode: String): Result<List<AttendanceCourseDto>> =
       attendanceGet(
@@ -294,7 +296,9 @@ internal class LocalSigninApiBackend : SigninApiBackend {
             parameter("id", session.userId)
             parameter("xq_code", termCode)
           },
-      ) { payload -> parseAttendancePayload(payload) { parseAttendanceCourseList(it) } }
+      ) { payload ->
+        parseAttendancePayload(payload) { parseAttendanceCourseList(it) }
+      }
 
   override suspend fun getAttendanceDetail(courseId: String): Result<List<AttendanceRecordDto>> =
       attendanceGet(
@@ -305,12 +309,14 @@ internal class LocalSigninApiBackend : SigninApiBackend {
             // 该接口的参考实现把 sessionId 放在查询参数上；请求头也照常带一份，两种校验方式都兼容。
             parameter("sessionId", session.sessionId)
           },
-      ) { payload -> parseAttendancePayload(payload) { parseAttendanceRecordList(it) } }
+      ) { payload ->
+        parseAttendancePayload(payload) { parseAttendanceRecordList(it) }
+      }
 
   /**
-   * 考勤查询通用请求：复用签到模块的 iClass 业务会话（`sessionId` 请求头），失败语义与 [getTodayClasses] 一致：
-   * 未登录返回 unauthenticated；HTTP 非 200 / 非 JSON / 业务状态非成功时作废会话并重新登录一次后重试，
-   * 仍失败返回 [signinLoadFailedApiException]；`STATUS=2`（无数据）按空列表成功；取消异常透传。
+   * 考勤查询通用请求：复用签到模块的 iClass 业务会话（`sessionId` 请求头），失败语义与 [getTodayClasses] 一致： 未登录返回
+   * unauthenticated；HTTP 非 200 / 非 JSON / 业务状态非成功时作废会话并重新登录一次后重试， 仍失败返回
+   * [signinLoadFailedApiException]；`STATUS=2`（无数据）按空列表成功；取消异常透传。
    */
   private suspend fun <T> attendanceGet(
       url: String,

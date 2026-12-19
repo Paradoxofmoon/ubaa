@@ -16,16 +16,16 @@ import kotlinx.serialization.json.contentOrNull
  *
  * 协议来自对 8347 App 接口的实测与开源实现交叉核对：
  * - 学期：`GET app/course/get_base_school_year.action?userId=<uid>&type=2`（请求头 `sessionId`）
- * - 课程：`GET app/choosecourse/get_myall_course.action?user_type=1&id=<uid>&xq_code=<学期code>`（请求头 `sessionId`）
- * - 明细：`GET app/my/get_my_course_sign_detail.action?id=<uid>&courseId=<courseId>`（请求头/查询参数 `sessionId`）
+ * - 课程：`GET app/choosecourse/get_myall_course.action?user_type=1&id=<uid>&xq_code=<学期code>`（请求头
+ *   `sessionId`）
+ * - 明细：`GET app/my/get_my_course_sign_detail.action?id=<uid>&courseId=<courseId>`（请求头/查询参数
+ *   `sessionId`）
  *
- * 上游字段可能是字符串或数字，日期/时间格式也不统一（如 `teachTime=20261218`、`classBeginTime=18:50:00` 或带日期前缀），
- * 因此在 [mapAttendanceRecord] 里统一归一化为 `yyyy-MM-dd` / `HH:mm`，界面不再各自处理脏格式。
+ * 上游字段可能是字符串或数字，日期/时间格式也不统一（如 `teachTime=20261218`、`classBeginTime=18:50:00` 或带日期前缀）， 因此在
+ * [mapAttendanceRecord] 里统一归一化为 `yyyy-MM-dd` / `HH:mm`，界面不再各自处理脏格式。
  */
 
-/**
- * 把已通过 `STATUS` 校验的响应体收敛成列表结果；`result` 结构不符合预期时返回可见的失败。
- */
+/** 把已通过 `STATUS` 校验的响应体收敛成列表结果；`result` 结构不符合预期时返回可见的失败。 */
 internal fun <T> parseAttendancePayload(
     payload: JsonObject,
     parseList: (JsonObject) -> List<T>?,
@@ -92,7 +92,8 @@ internal fun mapAttendanceCourse(obj: JsonObject): AttendanceCourseDto? {
 }
 
 internal fun mapAttendanceRecord(obj: JsonObject): AttendanceRecordDto? {
-  val schedId = attendanceString(obj, "courseSchedId", "course_sched_id", "courseSchedID", "schedId")
+  val schedId =
+      attendanceString(obj, "courseSchedId", "course_sched_id", "courseSchedID", "schedId")
   val rawDate = attendanceString(obj, "teachTime", "teach_time", "classDate", "date")
   val rawStart = attendanceString(obj, "classBeginTime", "class_begin_time", "startTime")
   val rawEnd = attendanceString(obj, "classEndTime", "class_end_time", "endTime")
@@ -130,7 +131,14 @@ internal fun normalizeAttendanceDate(raw: String): String {
     val year = parts[0].trim().toIntOrNull()
     val month = parts[1].trim().toIntOrNull()
     val day = parts[2].trim().toIntOrNull()
-    if (year != null && month != null && day != null && year in 1900..3000 && month in 1..12 && day in 1..31) {
+    if (
+        year != null &&
+            month != null &&
+            day != null &&
+            year in 1900..3000 &&
+            month in 1..12 &&
+            day in 1..31
+    ) {
       return "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
     }
   }

@@ -51,7 +51,8 @@ internal fun attendanceStatusLabel(status: AttendanceRecordStatus): String =
 /** 课程结束时间（优先 `endTime`，缺失时退回 `startTime`）；无法解析时为 null。 */
 internal fun attendanceRecordEnd(record: AttendanceRecordDto): LocalDateTime? {
   val date = parseAttendanceRecordDate(record.date) ?: return null
-  val time = parseAttendanceRecordTime(record.endTime) ?: parseAttendanceRecordTime(record.startTime)
+  val time =
+      parseAttendanceRecordTime(record.endTime) ?: parseAttendanceRecordTime(record.startTime)
   return time?.let { LocalDateTime(date, it) }
 }
 
@@ -89,7 +90,12 @@ internal fun summarizeAttendance(
       AttendanceRecordStatus.Unknown -> Unit
     }
   }
-  return AttendanceSummary(signed = signed, missed = missed, pending = pending, total = records.size)
+  return AttendanceSummary(
+      signed = signed,
+      missed = missed,
+      pending = pending,
+      total = records.size,
+  )
 }
 
 /** 展示顺序：新的课在前（日期、开始时间倒序；同时间按 courseSchedId 倒序保持稳定）。 */
@@ -107,8 +113,7 @@ internal fun formatAttendanceTimeRange(record: AttendanceRecordDto): String =
     when {
       record.startTime.isNotBlank() &&
           record.endTime.isNotBlank() &&
-          record.endTime != record.startTime ->
-          "${record.startTime}–${record.endTime}"
+          record.endTime != record.startTime -> "${record.startTime}–${record.endTime}"
       record.startTime.isNotBlank() -> record.startTime
       record.endTime.isNotBlank() -> record.endTime
       else -> "时间未知"

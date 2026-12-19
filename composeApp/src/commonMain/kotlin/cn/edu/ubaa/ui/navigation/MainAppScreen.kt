@@ -27,6 +27,7 @@ import cn.edu.ubaa.ui.common.components.BottomNavigation
 import cn.edu.ubaa.ui.common.components.Sidebar
 import cn.edu.ubaa.ui.common.util.BackHandlerCompat
 import cn.edu.ubaa.ui.icons.LocalAppIcons
+import cn.edu.ubaa.ui.screens.attendance.AttendanceViewModel
 import cn.edu.ubaa.ui.screens.balance.BalanceAlertUiState
 import cn.edu.ubaa.ui.screens.balance.BalanceAlertViewModel
 import cn.edu.ubaa.ui.screens.bus.BusViewModel
@@ -50,7 +51,6 @@ import cn.edu.ubaa.ui.screens.menu.*
 import cn.edu.ubaa.ui.screens.network.CampusNetUiState
 import cn.edu.ubaa.ui.screens.network.CampusNetViewModel
 import cn.edu.ubaa.ui.screens.schedule.ScheduleViewModel
-import cn.edu.ubaa.ui.screens.attendance.AttendanceViewModel
 import cn.edu.ubaa.ui.screens.signin.SigninViewModel
 import cn.edu.ubaa.ui.screens.spoc.SpocSortField
 import cn.edu.ubaa.ui.screens.spoc.SpocViewModel
