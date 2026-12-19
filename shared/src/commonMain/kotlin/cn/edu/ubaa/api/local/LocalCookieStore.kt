@@ -102,6 +102,32 @@ fun buildCcpayCookieHeader(): String {
 }
 
 /**
+ * 供隐藏收银台 WebView 使用：把当前会话的 cc-pay cookie 以 `.cc-pay.cn` 域 cookie 的形式注入 （字符串带 `Domain=.cc-pay.cn;
+ * Path=/` 属性），返回 `(注入 URL, Set-Cookie 文本)` 列表。
+ *
+ * 为什么需要它：WebView 的 CookieManager 会跨会话保留旧 cookie。若历史上访问过 cc-pay 登录/收银台页面， 里面可能残留一个过期的
+ * `connect.sid`（域 `.cc-pay.cn`）；只按 cashier 主机注入新值时旧 cookie 不会被覆盖， 浏览器会把两个同名 `connect.sid`
+ * 一起发出去，服务端读到前面那个过期的就把页面踢回登录页 （表现：「校园支付需要重新登录」/ 收银台一直停在 pass.cc-pay.cn/login，永远唤不起支付 App）。 带同名
+ * `.cc-pay.cn` 域属性写入会把旧值覆盖成新值；host-only 注入仍保留（同值，不冲突）。
+ */
+fun buildCcpayWebViewDomainCookies(): List<Pair<String, String>> {
+  val mode = ConnectionRuntime.currentMode() ?: ConnectionMode.DIRECT
+  val records = LocalCookieStore.load(mode)
+  val result = mutableListOf<Pair<String, String>>()
+  for (record in records) {
+    val cookie = record.cookie
+    val domain = (cookie.domain ?: "").lowercase().trimStart('.')
+    val name = cookie.name
+    val value = cookie.value
+    if (name.isBlank() || value.isBlank()) continue
+    if (domain == "cc-pay.cn" || domain.endsWith(".cc-pay.cn")) {
+      result += "https://cc-pay.cn" to "$name=$value; Domain=.cc-pay.cn; Path=/"
+    }
+  }
+  return result.distinctBy { it.second.substringBefore("=") }
+}
+
+/**
  * 供 composeApp 的场馆(buaa cgyy) WebView 使用：从当前登录会话的 cookie 持久层提取 cgyy 预约相关域的 SSO cookie，返回 `(注入域名URL,
  * "name=value")` 列表， 用于向 WebView 按域注入登录态，使其免重登。
  */

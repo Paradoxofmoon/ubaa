@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.local.buildCcpayCookieHeader
+import cn.edu.ubaa.api.local.buildCcpayWebViewDomainCookies
 import cn.edu.ubaa.api.network.platformLog
 
 /**
@@ -82,6 +83,8 @@ fun SchemeTriggerWebView(
         url = cashierUrl,
         modifier = modifier,
         cookies = buildCcpayCookieHeader().split("; ").filter { it.trim().isNotEmpty() },
+        // 额外的 `.cc-pay.cn` 域 cookie：覆盖 WebView 里可能残留的旧同名 connect.sid（旧值会让收银台跳回登录页）。
+        domainCookies = buildCcpayWebViewDomainCookies(),
         injectJsOnLoad = js,
         onSchemeUrl = { target ->
           // 已收尾或本轮已拉起过：不再重复唤起（返回 true = 已消费，避免 native 侧再发一次 Intent）
