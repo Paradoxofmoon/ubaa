@@ -191,8 +191,8 @@ internal class LocalSigninApiBackend : SigninApiBackend {
   }
 
   /**
-   * 扫码签到提交。`wecomOAuthCode` 必须是由企微 OAuth 授权链换到的 code（`get_sign_secret` 校验）。
-   * 没有企微环境拿不到它——因此该函数在普通 SSO 会话下会返回「需要企业微信授权」类失败。
+   * 扫码签到提交。`wecomOAuthCode` 必须是由企微 OAuth 授权链换到的 code（`get_sign_secret` 校验）。 没有企微环境拿不到它——因此该函数在普通
+   * SSO 会话下会返回「需要企业微信授权」类失败。
    */
   override suspend fun performSignin(courseId: String): Result<SigninActionResponse> {
     return performSignin(courseId, null, allowRetry = true)
@@ -208,8 +208,8 @@ internal class LocalSigninApiBackend : SigninApiBackend {
    * 扫码签到提交（2026-12 起的签名协议，见 [IclassScanSignProtocol]）。
    *
    * 流程：企业微信 OAuth code → `get_sign_secret.action` → `taskid` + `signSecret` →
-   * `HMAC-SHA256(signSecret, "JYDSIGN" + taskid + nonce + "stu_scan_sign")` →
-   * `POST stu_scan_sign.action?courseSchedId=&timestamp=&id=&taskid=&nonce=&signature=`。
+   * `HMAC-SHA256(signSecret, "JYDSIGN" + taskid + nonce + "stu_scan_sign")` → `POST
+   * stu_scan_sign.action?courseSchedId=&timestamp=&id=&taskid=&nonce=&signature=`。
    *
    * 企微 OAuth code 是硬前置条件（服务端会向企微校验），没有企微环境时无法取得。
    */
@@ -225,8 +225,7 @@ internal class LocalSigninApiBackend : SigninApiBackend {
           currentSession(authSession.studentId())
         } catch (e: CancellationException) {
           throw e
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
     if (signinSession == null) {
       val error = loginLastError ?: "iclass 登录失败"
       loginLastError = null
@@ -313,8 +312,7 @@ internal class LocalSigninApiBackend : SigninApiBackend {
                 currentSession(authSession.studentId())
               } catch (e: CancellationException) {
                 throw e
-              } catch (_: Exception) {
-              }
+              } catch (_: Exception) {}
           if (refreshed != null) return performSignin(courseId, wecomOAuthCode, allowRetry = false)
         }
       }

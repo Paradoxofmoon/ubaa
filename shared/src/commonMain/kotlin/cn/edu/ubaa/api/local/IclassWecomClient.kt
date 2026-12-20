@@ -9,23 +9,26 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * 企微（i 北航）原生协议客户端：拿企微 OAuth code，供 `get_sign_secret` 使用。
  *
- * 协议本身由 [IclassWecomProtocol] 编码；这里只负责 HTTP 往返与状态机。
- * 全部状态（device / 密钥 / 序列号）都放在调用方传入的 [IclassWecomSession] 里，本对象无状态。
+ * 协议本身由 [IclassWecomProtocol] 编码；这里只负责 HTTP 往返与状态机。 全部状态（device / 密钥 / 序列号）都放在调用方传入的
+ * [IclassWecomSession] 里，本对象无状态。
  */
 internal class IclassWecomClient(
-    private val post: suspend (url: String, headers: Map<String, String>, body: ByteArray) -> ByteArray,
+    private val post:
+        suspend (url: String, headers: Map<String, String>, body: ByteArray) -> ByteArray,
 ) {
   /** 拉取企微配置：`corp_id` + RSA 公钥（PEM DER）。 */
   suspend fun loadConfig(): IclassWecomConfig {
     val body = post(IclassWecomProtocol.CONFIG_URL, emptyMap(), ByteArray(0)).decodeToString()
     val json = Json { ignoreUnknownKeys = true }.parseToJsonElement(body).jsonObject
     val corpId =
-        json["corp_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-            ?: error("企微配置缺少 corp_id")
+        json["corp_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: error("企微配置缺少 corp_id")
     val certificateInfo =
         json["login_type"]?.jsonObject?.get("certificateinfo")?.jsonPrimitive?.contentOrNull
             ?: error("企微配置缺少 certificateinfo")
-    return IclassWecomConfig(corpId = corpId, publicKeyDer = decodeCorpRsaPublicKey(certificateInfo))
+    return IclassWecomConfig(
+        corpId = corpId,
+        publicKeyDer = decodeCorpRsaPublicKey(certificateInfo),
+    )
   }
 
   /**
@@ -58,12 +61,14 @@ internal class IclassWecomClient(
             .toByteArray()
     val encrypted = IclassWecomProtocol.rsaEncryptChunked(plain, config.publicKeyDer)
     val body = IclassWecomProtocol.blob(1, encrypted)
-    val reply = unkey(device, IclassWecomProtocol.CMD_AD_DOMAIN_LOGIN_TASK, "ad_domain_login_task", body)
+    val reply =
+        unkey(device, IclassWecomProtocol.CMD_AD_DOMAIN_LOGIN_TASK, "ad_domain_login_task", body)
     val clear = IclassWecomProtocol.aesDecrypt(responseKey, reply)
-    val login = IclassWecomProtocol.parseFields(clear).let { outer ->
-      val inner = outer.blob(1) ?: error("登录响应缺少 data")
-      IclassWecomProtocol.parseFields(inner)
-    }
+    val login =
+        IclassWecomProtocol.parseFields(clear).let { outer ->
+          val inner = outer.blob(1) ?: error("登录响应缺少 data")
+          IclassWecomProtocol.parseFields(inner)
+        }
     val userId = login.uint(1) ?: error("登录响应缺少 user_id")
     val tgt = login.blob(2) ?: error("登录响应缺少 tgt")
     val tgtKey = login.blob(3) ?: error("登录响应缺少 tgt_key")
@@ -111,7 +116,8 @@ internal class IclassWecomClient(
     val reply = business(session, IclassWecomProtocol.CMD_CHECK_OAUTH2, "check_oauth2", body)
     val outer = IclassWecomProtocol.parseFields(reply)
     val result = IclassWecomProtocol.parseFields(outer.blob(1) ?: error("check_oauth2 缺少 result"))
-    val authorization = IclassWecomProtocol.parseFields(outer.blob(2) ?: error("check_oauth2 缺少 authorization"))
+    val authorization =
+        IclassWecomProtocol.parseFields(outer.blob(2) ?: error("check_oauth2 缺少 authorization"))
     if (authorization.uint(2) != 1L) error("check_oauth2 授权状态异常")
     val callback = authorization.blob(1)?.decodeToString() ?: error("check_oauth2 缺少回调 URL")
     val code = IclassScanSignProtocol.extractOAuthCode(callback) ?: error("回调 URL 中没有 code")
@@ -135,7 +141,10 @@ internal class IclassWecomClient(
     if (result.uint(1) != 0L) error("check_login_status 返回失败")
   }
 
-  private suspend fun getSt(device: IclassWecomProtocol.DeviceInfo, login: IclassWecomLogin): ByteArray {
+  private suspend fun getSt(
+      device: IclassWecomProtocol.DeviceInfo,
+      login: IclassWecomLogin,
+  ): ByteArray {
     val plain =
         IclassWecomProtocol.ByteArrayBuilder()
             .also {
@@ -148,7 +157,9 @@ internal class IclassWecomClient(
         IclassWecomProtocol.ByteArrayBuilder()
             .also {
               it.bytes(IclassWecomProtocol.uint(1, device.userId))
-              it.bytes(IclassWecomProtocol.blob(2, IclassWecomProtocol.aesEncrypt(login.tgtKey, plain)))
+              it.bytes(
+                  IclassWecomProtocol.blob(2, IclassWecomProtocol.aesEncrypt(login.tgtKey, plain))
+              )
               it.bytes(IclassWecomProtocol.blob(3, login.tgt))
               it.bytes(IclassWecomProtocol.uint(6, 1))
               it.bytes(IclassWecomProtocol.uint(7, 1))
@@ -178,7 +189,9 @@ internal class IclassWecomClient(
         IclassWecomProtocol.ByteArrayBuilder()
             .also {
               it.bytes(IclassWecomProtocol.uint(1, device.userId))
-              it.bytes(IclassWecomProtocol.blob(2, IclassWecomProtocol.aesEncrypt(sessionKey, plain)))
+              it.bytes(
+                  IclassWecomProtocol.blob(2, IclassWecomProtocol.aesEncrypt(sessionKey, plain))
+              )
               it.bytes(IclassWecomProtocol.blob(3, st))
               it.bytes(IclassWecomProtocol.uint(6, 1))
               it.bytes(IclassWecomProtocol.blob(9, device.deviceId))
@@ -238,13 +251,26 @@ internal class IclassWecomClient(
               it.bytes(header)
               it.bytes(IclassWecomProtocol.uint(12, 1))
               it.bytes(IclassWecomProtocol.uint(13, if (compressed) 1 else 0))
-              it.bytes(IclassWecomProtocol.blob(1003, ByteArray(16) { Random.nextInt(1, 256).toByte() }))
+              it.bytes(
+                  IclassWecomProtocol.blob(1003, ByteArray(16) { Random.nextInt(1, 256).toByte() })
+              )
             }
             .toByteArray()
     val encryptedHeader = IclassWecomProtocol.aesEncrypt(session.hkey, extended)
     val frame =
-        IclassWecomProtocol.encodeFrame(IclassWecomProtocol.FRAME_ENCRYPTED, encryptedHeader, encryptedBody)
-    val response = send(IclassWecomProtocol.COMMAND_BUSINESS, name, session.device.userId, encryptedHeader, frame)
+        IclassWecomProtocol.encodeFrame(
+            IclassWecomProtocol.FRAME_ENCRYPTED,
+            encryptedHeader,
+            encryptedBody,
+        )
+    val response =
+        send(
+            IclassWecomProtocol.COMMAND_BUSINESS,
+            name,
+            session.device.userId,
+            encryptedHeader,
+            frame,
+        )
     val (marker, responseHeaderRaw, responseBody) = decodeFrame(response)
     val headerRaw =
         if (marker == IclassWecomProtocol.FRAME_ENCRYPTED) {
@@ -273,20 +299,21 @@ internal class IclassWecomClient(
       frame: ByteArray,
   ): ByteArray {
     val url = "${IclassWecomProtocol.ORIGIN}$path?inputf=pb&outputf=pb"
-    val headers =
-        buildMap {
-          put("Content-Type", "application/x-protobuf")
-          put("cgi_name", name)
-          put("HeadHex", base64Encode(header))
-          if (userId != 0L) put("uin", userId.toString())
-        }
+    val headers = buildMap {
+      put("Content-Type", "application/x-protobuf")
+      put("cgi_name", name)
+      put("HeadHex", base64Encode(header))
+      if (userId != 0L) put("uin", userId.toString())
+    }
     return post(url, headers, frame)
   }
 
   private fun decodeFrame(data: ByteArray): Triple<Int, ByteArray, ByteArray> {
     if (data.size < 6) error("帧太短")
     val marker = data[0].toInt() and 0xff
-    if (marker != IclassWecomProtocol.FRAME_PLAIN && marker != IclassWecomProtocol.FRAME_ENCRYPTED) {
+    if (
+        marker != IclassWecomProtocol.FRAME_PLAIN && marker != IclassWecomProtocol.FRAME_ENCRYPTED
+    ) {
       error("帧标记异常: $marker")
     }
     if (data.last().toInt() and 0xff != marker) error("帧尾标记不匹配")
@@ -325,8 +352,7 @@ internal class IclassWecomClient(
       out.append("==")
     } else if (remaining == 2) {
       val n =
-          ((bytes[index].toInt() and 0xff) shl 16) or
-              ((bytes[index + 1].toInt() and 0xff) shl 8)
+          ((bytes[index].toInt() and 0xff) shl 16) or ((bytes[index + 1].toInt() and 0xff) shl 8)
       out.append(chars[(n ushr 18) and 63])
       out.append(chars[(n ushr 12) and 63])
       out.append(chars[(n ushr 6) and 63])

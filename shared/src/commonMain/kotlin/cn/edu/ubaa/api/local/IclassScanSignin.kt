@@ -11,17 +11,14 @@ import kotlinx.coroutines.CancellationException
  * 3. `get_st`(3004) → session_key/session_ticket；`get_hkey`(10) → hkey；`check_login_status`(2251)；
  * 4. 业务帧命令 131 `check_oauth2` → 回调 URL 里的企微 OAuth `code`；
  * 5. `POST iclass:8346 /app/course/get_sign_secret.action?code=` → `taskid` + `signSecret`；
- * 6. `HMAC-SHA256(signSecret, "JYDSIGN"+taskid+nonce+"stu_scan_sign")` →
- *    `POST /app/course/stu_scan_sign.action?courseSchedId=&timestamp=&id=&taskid=&nonce=&signature=`。
+ * 6. `HMAC-SHA256(signSecret, "JYDSIGN"+taskid+nonce+"stu_scan_sign")` → `POST
+ *    /app/course/stu_scan_sign.action?courseSchedId=&timestamp=&id=&taskid=&nonce=&signature=`。
  *
- * ⚠️ 该链路只对「本人账号 + 本人密码」成立，且需要校园网/直连（`qywx.buaa.edu.cn` 可达）。
- * WebVPN 模式不支持（企微网关不走 VPN 包装）；iOS 不支持（缺平台同级实现在 shared）。
- * 合规：本对象只做协议本身，不提供代签/批量签到；调用方需自行保证「本人现场签到」。
+ * ⚠️ 该链路只对「本人账号 + 本人密码」成立，且需要校园网/直连（`qywx.buaa.edu.cn` 可达）。 WebVPN 模式不支持（企微网关不走 VPN 包装）；iOS
+ * 不支持（缺平台同级实现在 shared）。 合规：本对象只做协议本身，不提供代签/批量签到；调用方需自行保证「本人现场签到」。
  */
 internal object IclassScanSignin {
-  /**
-   * 走完整企微原生链路拿到 OAuth code。失败会抛异常（见各步骤 error 文案），由上层转为可读提示。
-   */
+  /** 走完整企微原生链路拿到 OAuth code。失败会抛异常（见各步骤 error 文案），由上层转为可读提示。 */
   suspend fun fetchWecomOAuthCode(username: String, password: String): String {
     val client = createWecomClient()
     val config = client.loadConfig()
@@ -33,8 +30,7 @@ internal object IclassScanSignin {
   /**
    * 完整签到：拿 code → `get_sign_secret` → HMAC 签名 → 提交。
    *
-   * 由 [LocalSigninApiBackend] 的 `performSigninWithCode` 完成第 5-6 步；
-   * 本函数只负责前置的企微 OAuth code（第 1-4 步）。
+   * 由 [LocalSigninApiBackend] 的 `performSigninWithCode` 完成第 5-6 步； 本函数只负责前置的企微 OAuth code（第 1-4 步）。
    */
   suspend fun performSignin(
       backend: LocalSigninApiBackend,

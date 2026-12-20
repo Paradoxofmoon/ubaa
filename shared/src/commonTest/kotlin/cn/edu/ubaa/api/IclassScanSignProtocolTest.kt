@@ -59,7 +59,13 @@ class IclassScanSignProtocolTest {
     val frame = IclassWecomProtocol.encodeFrame(IclassWecomProtocol.FRAME_PLAIN, header, body)
     assertEquals(IclassWecomProtocol.FRAME_PLAIN, frame[0].toInt())
     assertEquals(IclassWecomProtocol.FRAME_PLAIN, frame[frame.lastIndex].toInt())
-    assertEquals(3, ((frame[1].toInt() and 0xff) shl 24) or ((frame[2].toInt() and 0xff) shl 16) or ((frame[3].toInt() and 0xff) shl 8) or (frame[4].toInt() and 0xff))
+    assertEquals(
+        3,
+        ((frame[1].toInt() and 0xff) shl 24) or
+            ((frame[2].toInt() and 0xff) shl 16) or
+            ((frame[3].toInt() and 0xff) shl 8) or
+            (frame[4].toInt() and 0xff),
+    )
   }
 
   @Test

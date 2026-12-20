@@ -3,10 +3,10 @@ package cn.edu.ubaa.api
 import cn.edu.ubaa.api.auth.ApiCallException
 import cn.edu.ubaa.api.core.DefaultApiFactory
 import cn.edu.ubaa.api.feature.SigninApi
+import cn.edu.ubaa.api.local.IclassScanSignProtocol
 import cn.edu.ubaa.api.local.LocalAuthSession
 import cn.edu.ubaa.api.local.LocalAuthSessionStore
 import cn.edu.ubaa.api.local.LocalCookieStore
-import cn.edu.ubaa.api.local.IclassScanSignProtocol
 import cn.edu.ubaa.api.local.LocalSigninApiBackend
 import cn.edu.ubaa.api.local.LocalUpstreamClientProvider
 import cn.edu.ubaa.api.local.LocalWebVpnSupport
@@ -275,8 +275,7 @@ class LocalSigninApiBackendTest {
                       """{"STATUS":"0","taskid":"task-1","signSecret":"0123456789abcdef0123456789abcdef"}"""
                   ),
               status = HttpStatusCode.OK,
-              headers =
-                  headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+              headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
           )
         }
         request.url.host == "iclass.buaa.edu.cn" &&
@@ -295,8 +294,7 @@ class LocalSigninApiBackendTest {
               content =
                   ByteReadChannel("""{"STATUS":0,"ERRMSG":"签到成功","result":{"stuSignStatus":1}}"""),
               status = HttpStatusCode.OK,
-              headers =
-                  headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+              headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
           )
         }
         else -> error("Unexpected url: ${request.url}")
@@ -305,8 +303,10 @@ class LocalSigninApiBackendTest {
     useMockUpstream(engine)
 
     val result =
-        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
-            .performSigninWithCode("course-1", "wecom-code-1")
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend).performSigninWithCode(
+            "course-1",
+            "wecom-code-1",
+        )
 
     assertTrue(result.isSuccess)
     assertEquals(true, result.getOrNull()?.success)
@@ -335,7 +335,9 @@ class LocalSigninApiBackendTest {
             request.url.encodedPath == "/app/user/login.action" ->
             respond(
                 content =
-                    ByteReadChannel("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}"""),
+                    ByteReadChannel(
+                        """{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}"""
+                    ),
                 status = HttpStatusCode.OK,
                 headers =
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
@@ -444,8 +446,10 @@ class LocalSigninApiBackendTest {
 
     val classes = SigninApi().getTodayClasses()
     val signin =
-        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
-            .performSigninWithCode("course-1", "wecom-code-1")
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend).performSigninWithCode(
+            "course-1",
+            "wecom-code-1",
+        )
 
     assertTrue(classes.isSuccess, classes.exceptionOrNull()?.message.orEmpty())
     assertTrue(signin.isSuccess, signin.exceptionOrNull()?.message.orEmpty())
@@ -574,8 +578,10 @@ class LocalSigninApiBackendTest {
     useMockUpstream(engine)
 
     val result =
-        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
-            .performSigninWithCode("course-1", "wecom-code-1")
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend).performSigninWithCode(
+            "course-1",
+            "wecom-code-1",
+        )
 
     assertTrue(result.isSuccess)
     assertEquals(
@@ -665,8 +671,10 @@ class LocalSigninApiBackendTest {
     useMockUpstream(engine)
 
     val result =
-        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
-            .performSigninWithCode("course-1", "wecom-code-1")
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend).performSigninWithCode(
+            "course-1",
+            "wecom-code-1",
+        )
 
     assertTrue(result.isSuccess)
     assertEquals(true, result.getOrNull()?.success, "should succeed after retry")
@@ -721,7 +729,9 @@ class LocalSigninApiBackendTest {
                 headers =
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
-        upstreamUrl.startsWith("https://iclass.buaa.edu.cn:8347/app/course/get_sign_secret.action") ->
+        upstreamUrl.startsWith(
+            "https://iclass.buaa.edu.cn:8347/app/course/get_sign_secret.action"
+        ) ->
             respond(
                 content =
                     ByteReadChannel(
@@ -747,8 +757,10 @@ class LocalSigninApiBackendTest {
     useMockUpstream(engine)
 
     val result =
-        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
-            .performSigninWithCode("course-1", "wecom-code-1")
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend).performSigninWithCode(
+            "course-1",
+            "wecom-code-1",
+        )
 
     assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
     assertEquals(

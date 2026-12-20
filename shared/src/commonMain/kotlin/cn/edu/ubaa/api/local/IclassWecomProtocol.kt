@@ -12,12 +12,11 @@ import kotlin.uuid.Uuid
 /**
  * iClass 扫码签到签名协议（2026-12 起生效，源自 UBAA 上游 `crates/ubaa_core/src/features/signin/scan.rs`）。
  *
- * 流程：企业微信 OAuth code → `get_sign_secret.action?code=` → `taskid` + `signSecret` → 计算
- * `signature = hex(HMAC_SHA256(key = signSecret, msg = "JYDSIGN" + taskid + nonce + "stu_scan_sign"))` →
- * `POST /app/course/stu_scan_sign.action?courseSchedId=&timestamp=&id=&taskid=&nonce=&signature=`。
+ * 流程：企业微信 OAuth code → `get_sign_secret.action?code=` → `taskid` + `signSecret` → 计算 `signature =
+ * hex(HMAC_SHA256(key = signSecret, msg = "JYDSIGN" + taskid + nonce + "stu_scan_sign"))` → `POST
+ * /app/course/stu_scan_sign.action?courseSchedId=&timestamp=&id=&taskid=&nonce=&signature=`。
  *
- * 注意：本条链路的接口不需要也不接受只带旧 `id` 的提交（旧协议已停用），
- * 企微 OAuth code 是 `get_sign_secret` 的硬前置条件，无法伪造（服务端会向企微校验）。
+ * 注意：本条链路的接口不需要也不接受只带旧 `id` 的提交（旧协议已停用）， 企微 OAuth code 是 `get_sign_secret` 的硬前置条件，无法伪造（服务端会向企微校验）。
  */
 internal object IclassScanSignProtocol {
   /** 企微 OAuth 授权地址（`snsapi_base`，静默授权，回调 iClass 首页并携带 code）。 */
@@ -43,8 +42,7 @@ internal object IclassScanSignProtocol {
    */
   fun sign(signSecret: String, taskid: String, nonce: String): String {
     val key = signSecret.encodeToByteArray()
-    val message =
-        SIGN_PREFIX + taskid.encodeToByteArray() + nonce.encodeToByteArray() + SIGN_SUFFIX
+    val message = SIGN_PREFIX + taskid.encodeToByteArray() + nonce.encodeToByteArray() + SIGN_SUFFIX
     return PlatformSha256Hmac.hmacSha256(key, message).joinToString("") { byte ->
       byte.toUByte().toString(16).padStart(2, '0')
     }
@@ -60,21 +58,19 @@ internal object IclassScanSignProtocol {
   fun extractOAuthCode(callbackUrl: String): String? {
     val query = callbackUrl.substringAfter('?', missingDelimiterValue = "").substringBefore('#')
     if (query.isBlank()) return null
-    return query
-        .split('&')
-        .firstNotNullOfOrNull { part ->
-          val key = part.substringBefore('=', missingDelimiterValue = part)
-          if (!key.equals("code", ignoreCase = true)) return@firstNotNullOfOrNull null
-          part.substringAfter('=', missingDelimiterValue = "").takeIf { it.isNotBlank() }
-        }
+    return query.split('&').firstNotNullOfOrNull { part ->
+      val key = part.substringBefore('=', missingDelimiterValue = part)
+      if (!key.equals("code", ignoreCase = true)) return@firstNotNullOfOrNull null
+      part.substringAfter('=', missingDelimiterValue = "").takeIf { it.isNotBlank() }
+    }
   }
 }
 
 /**
  * i 北航（企微桌面客户端）原生协议：为 `get_sign_secret` 取企微 OAuth code 用。
  *
- * 只跑在本机可以访问 `qywx.buaa.edu.cn` 的环境（直连/校园网）；WebVPN/JS/Wasm 平台不支持（AE S 原语不可用）。
- * 完整流程见 [IclassWecomClient]：
+ * 只跑在本机可以访问 `qywx.buaa.edu.cn` 的环境（直连/校园网）；WebVPN/JS/Wasm 平台不支持（AE S 原语不可用）。 完整流程见
+ * [IclassWecomClient]：
  * 1. `GET client_corp_conf` → `corp_id` + `corprsa` 公钥（DER，base64）；
  * 2. 原生登录（命令 5006 `ad_domain_login_task`，RSA PKCS#1 v1.5 分块加密）→ `user_id` + `tgt` + `tgt_key`；
  * 3. `get_st`（3004）→ `session_key` + `session_ticket`；`get_hkey`（10）→ `hkey`；
@@ -98,9 +94,7 @@ internal object IclassWecomProtocol {
   const val FRAME_PLAIN = 0x1F
   const val FRAME_ENCRYPTED = 0x2F
 
-  /**
-   * 二进制帧编码：`[marker][headerLen(4B 大端)][header][body][marker]`（起止标记相同）。
-   */
+  /** 二进制帧编码：`[marker][headerLen(4B 大端)][header][body][marker]`（起止标记相同）。 */
   fun encodeFrame(marker: Int, header: ByteArray, body: ByteArray): ByteArray {
     val output = ByteArray(6 + header.size + body.size)
     output[0] = marker.toByte()
@@ -244,10 +238,12 @@ internal object IclassWecomProtocol {
     return body.copyOfRange(0, body.size - 4)
   }
 
-  /**
-   * RSA PKCS#1 v1.5 分块加密：每块最大 `keySize - 11` 字节（2048 位密钥 → 245 字节）。
-   */
-  fun rsaEncryptChunked(payload: ByteArray, publicKeyDer: ByteArray, keyBytes: Int = 256): ByteArray {
+  /** RSA PKCS#1 v1.5 分块加密：每块最大 `keySize - 11` 字节（2048 位密钥 → 245 字节）。 */
+  fun rsaEncryptChunked(
+      payload: ByteArray,
+      publicKeyDer: ByteArray,
+      keyBytes: Int = 256,
+  ): ByteArray {
     val maxChunk = keyBytes - 11
     val out = ByteArrayBuilder()
     var offset = 0
@@ -311,8 +307,7 @@ internal object IclassWecomProtocol {
             .toByteArray()
   }
 
-  @OptIn(ExperimentalUuidApi::class)
-  fun newDeviceId(): String = Uuid.random().toString()
+  @OptIn(ExperimentalUuidApi::class) fun newDeviceId(): String = Uuid.random().toString()
 
   /** 简易可增长字节缓冲。 */
   class ByteArrayBuilder {
@@ -357,7 +352,6 @@ internal fun decodeCorpRsaPublicKey(certificateInfoJson: String): ByteArray {
   val base64 = rest.substringBefore('&').substringBefore('"')
   return Base64.decode(base64)
 }
-
 
 internal typealias WecomParsedFields = Map<Int, IclassWecomProtocol.ParsedField>
 

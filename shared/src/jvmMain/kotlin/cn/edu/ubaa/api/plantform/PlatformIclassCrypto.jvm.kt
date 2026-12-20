@@ -1,10 +1,10 @@
 package cn.edu.ubaa.api.plantform
 
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import java.security.MessageDigest
 
 internal actual object PlatformSha256Hmac {
   actual fun sha256(input: ByteArray): ByteArray =
