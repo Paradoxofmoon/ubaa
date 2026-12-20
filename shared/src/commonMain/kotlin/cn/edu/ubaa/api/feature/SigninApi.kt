@@ -9,12 +9,11 @@ interface SigninApiBackend {
 
   suspend fun performSignin(courseId: String): Result<SigninActionResponse>
 
-  /**
-   * 扫码签到提交（2026-12 签名协议）：需要企微 OAuth code。
-   * 默认实现回落到 [performSignin]（忽略 code），方便不关心签到的 mock 后端不实现。
-   */
-  suspend fun performSigninWithCode(courseId: String, wecomOAuthCode: String): Result<SigninActionResponse> =
-      performSignin(courseId)
+  /** 扫码签到提交（2026-12 签名协议）：需要企微 OAuth code。 默认实现回落到 [performSignin]（忽略 code），方便不关心签到的 mock 后端不实现。 */
+  suspend fun performSigninWithCode(
+      courseId: String,
+      wecomOAuthCode: String,
+  ): Result<SigninActionResponse> = performSignin(courseId)
 
   /** 考勤查询：学期列表（iClass 8347 App 接口，复用签到模块的业务会话）。 */
   suspend fun getAttendanceTerms(): Result<List<AttendanceTermDto>>
@@ -32,18 +31,19 @@ class SigninApi(
       ConnectionRuntime.apiFactory().signinApi()
     },
     /** 企微 OAuth code 的获取方式；默认走 `qywx` 原生链路（测试可注入假实现）。 */
-    private val wecomCodeProvider: suspend (username: String, password: String) -> String = { u, p ->
-      cn.edu.ubaa.api.local.IclassScanSignin.fetchWecomOAuthCode(u, p)
-    },
+    private val wecomCodeProvider: suspend (username: String, password: String) -> String =
+        { u, p ->
+          cn.edu.ubaa.api.local.IclassScanSignin.fetchWecomOAuthCode(u, p)
+        },
 ) {
   internal constructor(
       backend: SigninApiBackend,
       wecomCodeProvider: suspend (String, String) -> String,
   ) : this({ backend }, wecomCodeProvider)
 
-  internal constructor(backend: SigninApiBackend) : this({ backend }, { _, _ ->
-    error("wecom code provider not configured")
-  })
+  internal constructor(
+      backend: SigninApiBackend
+  ) : this({ backend }, { _, _ -> error("wecom code provider not configured") })
 
   private fun currentBackend(): SigninApiBackend = backendProvider()
 
@@ -73,8 +73,7 @@ class SigninApi(
   ): Result<SigninActionResponse> = currentBackend().performSigninWithCode(courseId, wecomOAuthCode)
 
   /**
-   * 完整签到（层 3）：用统一认证账号密码走企微原生链路拿 OAuth code → `get_sign_secret` →
-   * HMAC 签名 → 提交。
+   * 完整签到（层 3）：用统一认证账号密码走企微原生链路拿 OAuth code → `get_sign_secret` → HMAC 签名 → 提交。
    *
    * 失败时会带上人类可读的消息（`Result.failure` 的 `message`）。
    */

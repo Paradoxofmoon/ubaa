@@ -3,12 +3,12 @@ package cn.edu.ubaa.ui
 import cn.edu.ubaa.api.feature.SigninApi
 import cn.edu.ubaa.api.feature.SigninApiBackend
 import cn.edu.ubaa.api.storage.CredentialStore
-import com.russhwolf.settings.MapSettings
 import cn.edu.ubaa.model.dto.SigninActionResponse
 import cn.edu.ubaa.model.dto.SigninClassDto
 import cn.edu.ubaa.model.dto.SigninStatusResponse
 import cn.edu.ubaa.ui.common.state.Loadable
 import cn.edu.ubaa.ui.screens.signin.SigninViewModel
+import com.russhwolf.settings.MapSettings
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -147,7 +147,10 @@ class SigninViewModelTest {
 
   private fun createViewModel(backend: SigninApiBackend): SigninViewModel =
       SigninViewModel(
-          SigninApi(backendProvider = { backend }, wecomCodeProvider = { _, _ -> "fake-wecom-code" })
+          SigninApi(
+              backendProvider = { backend },
+              wecomCodeProvider = { _, _ -> "fake-wecom-code" },
+          )
       )
 
   private fun setMainDispatcher(scheduler: TestCoroutineScheduler) {
