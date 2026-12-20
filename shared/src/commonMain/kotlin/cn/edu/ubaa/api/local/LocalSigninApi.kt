@@ -225,14 +225,16 @@ internal class LocalSigninApiBackend : SigninApiBackend {
           currentSession(authSession.studentId())
         } catch (e: CancellationException) {
           throw e
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+          null
+        }
     if (signinSession == null) {
       val error = loginLastError ?: "iclass 登录失败"
       loginLastError = null
       return Result.success(SigninActionResponse(code = 400, success = false, message = error))
     }
-    // 显式声明非空类型：Kotlin 在后续 try/lambda 内不保证 smart cast 仍生效（CI 曾报 Unresolved sessionId）。
-    val session: LocalSigninSession = signinSession
+    // 显式取出非空会话字段：lambda 内不依赖对可空局部变量的 smart cast。
+    val session = signinSession
     val sessionId = session.sessionId
     val signinUserId = session.userId
 
