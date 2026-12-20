@@ -18,7 +18,7 @@ import kotlinx.coroutines.CancellationException
  * 不支持（缺平台同级实现在 shared）。 合规：本对象只做协议本身，不提供代签/批量签到；调用方需自行保证「本人现场签到」。
  */
 internal object IclassScanSignin {
-  /** 走完整企微原生链路拿到 OAuth code。失败会抛异常（见各步骤 error 文案），由上层转为可读提示。 */
+  /** 走完整企微原生链路拿到 OAuth code，失败抛 [IclassWecomException]（带阶段）。 */
   suspend fun fetchWecomOAuthCode(username: String, password: String): String {
     val client = createWecomClient()
     val config = client.loadConfig()
@@ -26,6 +26,20 @@ internal object IclassScanSignin {
     val session = client.exchange(login)
     return client.checkOauth2(session, IclassScanSignProtocol.WECOM_OAUTH_URL)
   }
+
+  /**
+   * 把企微链路上任何异常转成 [IclassWecomException]（网络类错误也分类），供上层取 `userMessage()`。
+   * 已在 [IclassWecomException] 里的一律原样返回。
+   */
+  fun classify(error: Throwable): IclassWecomException =
+      when (error) {
+        is IclassWecomException -> error
+        else ->
+            IclassWecomException(
+                IclassWecomException.Stage.CONFIG,
+                "企微链路异常: ${error.message ?: error::class.simpleName}",
+            )
+      }
 
   /**
    * 完整签到：拿 code → `get_sign_secret` → HMAC 签名 → 提交。

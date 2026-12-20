@@ -18,13 +18,28 @@ internal class IclassWecomClient(
 ) {
   /** 拉取企微配置：`corp_id` + RSA 公钥（PEM DER）。 */
   suspend fun loadConfig(): IclassWecomConfig {
-    val body = post(IclassWecomProtocol.CONFIG_URL, emptyMap(), ByteArray(0)).decodeToString()
+    val body =
+        try {
+          post(IclassWecomProtocol.CONFIG_URL, emptyMap(), ByteArray(0)).decodeToString()
+        } catch (e: Exception) {
+          throw IclassWecomException(
+              IclassWecomException.Stage.CONFIG,
+              "企微配置请求失败: ${e.message}",
+          )
+        }
     val json = Json { ignoreUnknownKeys = true }.parseToJsonElement(body).jsonObject
     val corpId =
-        json["corp_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: error("企微配置缺少 corp_id")
+        json["corp_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                ?: throw IclassWecomException(
+                    IclassWecomException.Stage.CONFIG,
+                    "企微配置缺少 corp_id",
+                )
     val certificateInfo =
         json["login_type"]?.jsonObject?.get("certificateinfo")?.jsonPrimitive?.contentOrNull
-            ?: error("企微配置缺少 certificateinfo")
+            ?: throw IclassWecomException(
+                IclassWecomException.Stage.CONFIG,
+                "企微配置缺少 certificateinfo",
+            )
     return IclassWecomConfig(
         corpId = corpId,
         publicKeyDer = decodeCorpRsaPublicKey(certificateInfo),
@@ -66,12 +81,17 @@ internal class IclassWecomClient(
     val clear = IclassWecomProtocol.aesDecrypt(responseKey, reply)
     val login =
         IclassWecomProtocol.parseFields(clear).let { outer ->
-          val inner = outer.blob(1) ?: error("登录响应缺少 data")
+          val inner = outer.blob(1) ?: throw IclassWecomException(IclassWecomException.Stage.LOGIN, "登录响应缺少 data")
           IclassWecomProtocol.parseFields(inner)
         }
-    val userId = login.uint(1) ?: error("登录响应缺少 user_id")
-    val tgt = login.blob(2) ?: error("登录响应缺少 tgt")
-    val tgtKey = login.blob(3) ?: error("登录响应缺少 tgt_key")
+    val userId =
+        login.uint(1)
+            ?: throw IclassWecomException(IclassWecomException.Stage.LOGIN, "登录响应缺少 user_id")
+    val tgt =
+        login.blob(2) ?: throw IclassWecomException(IclassWecomException.Stage.LOGIN, "登录响应缺少 tgt")
+    val tgtKey =
+        login.blob(3)
+            ?: throw IclassWecomException(IclassWecomException.Stage.LOGIN, "登录响应缺少 tgt_key")
     return IclassWecomLogin(
         device = device.copy(userId = userId),
         tgt = tgt,
@@ -84,9 +104,17 @@ internal class IclassWecomClient(
     val device = login.device
     val stReply = getSt(device, login)
     val st = IclassWecomProtocol.parseFields(stReply)
-    val sessionKey = st.blob(1) ?: error("get_st 缺少 session_key")
+    val sessionKey =
+        st.blob(1)
+            ?: throw IclassWecomException(IclassWecomException.Stage.SESSION, "get_st 缺少 session_key")
     val sessionTicket = st.blob(3) ?: ByteArray(0)
-    val hkey = getHkey(device, sessionKey, st.blob(2) ?: error("get_st 缺少 st"))
+    val hkey =
+        getHkey(
+            device,
+            sessionKey,
+            st.blob(2)
+                ?: throw IclassWecomException(IclassWecomException.Stage.SESSION, "get_st 缺少 st"),
+        )
     val session =
         IclassWecomSession(
             device = device,
@@ -115,12 +143,28 @@ internal class IclassWecomClient(
             .toByteArray()
     val reply = business(session, IclassWecomProtocol.CMD_CHECK_OAUTH2, "check_oauth2", body)
     val outer = IclassWecomProtocol.parseFields(reply)
-    val result = IclassWecomProtocol.parseFields(outer.blob(1) ?: error("check_oauth2 缺少 result"))
+    val result =
+        IclassWecomProtocol.parseFields(
+            outer.blob(1)
+                ?: throw IclassWecomException(IclassWecomException.Stage.OAUTH, "check_oauth2 缺少 result")
+        )
     val authorization =
-        IclassWecomProtocol.parseFields(outer.blob(2) ?: error("check_oauth2 缺少 authorization"))
-    if (authorization.uint(2) != 1L) error("check_oauth2 授权状态异常")
-    val callback = authorization.blob(1)?.decodeToString() ?: error("check_oauth2 缺少回调 URL")
-    val code = IclassScanSignProtocol.extractOAuthCode(callback) ?: error("回调 URL 中没有 code")
+        IclassWecomProtocol.parseFields(
+            outer.blob(2)
+                ?: throw IclassWecomException(
+                    IclassWecomException.Stage.OAUTH,
+                    "check_oauth2 缺少 authorization",
+                )
+        )
+    if (authorization.uint(2) != 1L) {
+      throw IclassWecomException(IclassWecomException.Stage.OAUTH, "check_oauth2 授权状态异常")
+    }
+    val callback =
+        authorization.blob(1)?.decodeToString()
+            ?: throw IclassWecomException(IclassWecomException.Stage.OAUTH, "check_oauth2 缺少回调 URL")
+    val code =
+        IclassScanSignProtocol.extractOAuthCode(callback)
+            ?: throw IclassWecomException(IclassWecomException.Stage.OAUTH, "回调 URL 中没有 code")
     return code
   }
 
@@ -138,7 +182,7 @@ internal class IclassWecomClient(
     val outer = IclassWecomProtocol.parseFields(reply)
     // 只校验 result 码是否为 0（不强制要求子消息存在）
     val result = IclassWecomProtocol.parseFields(outer.blob(1) ?: return)
-    if (result.uint(1) != 0L) error("check_login_status 返回失败")
+    if (result.uint(1) != 0L) throw IclassWecomException(IclassWecomException.Stage.SESSION, "check_login_status 返回失败")
   }
 
   private suspend fun getSt(
@@ -202,9 +246,14 @@ internal class IclassWecomClient(
     val reply = unkey(device, IclassWecomProtocol.CMD_GET_HKEY, "get_hkey", body)
     val clear = IclassWecomProtocol.aesDecrypt(sessionKey, reply)
     val fields = IclassWecomProtocol.parseFields(clear)
-    val echoed = fields.uint(1) ?: error("get_hkey 缺少 challenge")
-    if (echoed != challenge + 1L) error("get_hkey challenge 不匹配")
-    return fields.blob(3) ?: error("get_hkey 缺少 hkey")
+    val echoed =
+        fields.uint(1)
+            ?: throw IclassWecomException(IclassWecomException.Stage.SESSION, "get_hkey 缺少 challenge")
+    if (echoed != challenge + 1L) {
+      throw IclassWecomException(IclassWecomException.Stage.SESSION, "get_hkey challenge 不匹配")
+    }
+    return fields.blob(3)
+        ?: throw IclassWecomException(IclassWecomException.Stage.SESSION, "get_hkey 缺少 hkey")
   }
 
   private suspend fun unkey(
@@ -217,15 +266,26 @@ internal class IclassWecomClient(
     val frame = IclassWecomProtocol.encodeFrame(IclassWecomProtocol.FRAME_PLAIN, header, body)
     val response = send(IclassWecomProtocol.COMMAND_UNKEY, name, device.userId, header, frame)
     val (marker, responseHeader, responseBody) = decodeFrame(response)
-    if (marker != IclassWecomProtocol.FRAME_PLAIN) error("unkey 响应帧标记异常")
+    if (marker != IclassWecomProtocol.FRAME_PLAIN) throw IclassWecomException(IclassWecomException.Stage.SESSION, "unkey 响应帧标记异常")
     if (IclassWecomProtocol.parseFields(responseHeader).uint(5) != command.toLong()) {
-      error("unkey 响应命令号不匹配")
+      throw IclassWecomException(IclassWecomException.Stage.SESSION, "unkey 响应命令号不匹配")
     }
     val outer = IclassWecomProtocol.parseFields(responseBody)
-    val result = IclassWecomProtocol.parseFields(outer.blob(1) ?: error("unkey 响应缺少 result"))
-    if (result.uint(1) != 0L) error("unkey 返回失败: ${result.uint(1)}")
-    val data = IclassWecomProtocol.parseFields(outer.blob(2) ?: error("unkey 响应缺少 data"))
-    return data.blob(1) ?: error("unkey 响应缺少 payload")
+    val result =
+        IclassWecomProtocol.parseFields(
+            outer.blob(1)
+                ?: throw IclassWecomException(IclassWecomException.Stage.SESSION, "unkey 响应缺少 result")
+        )
+    if (result.uint(1) != 0L) {
+      throw IclassWecomException(IclassWecomException.Stage.LOGIN, "unkey 返回失败: ${result.uint(1)}")
+    }
+    val data =
+        IclassWecomProtocol.parseFields(
+            outer.blob(2)
+                ?: throw IclassWecomException(IclassWecomException.Stage.SESSION, "unkey 响应缺少 data")
+        )
+    return data.blob(1)
+        ?: throw IclassWecomException(IclassWecomException.Stage.SESSION, "unkey 响应缺少 payload")
   }
 
   private suspend fun business(
@@ -279,9 +339,13 @@ internal class IclassWecomClient(
           responseHeaderRaw
         }
     val responseHeaderFields = IclassWecomProtocol.parseFields(headerRaw)
-    if (responseHeaderFields.uint(5) != command.toLong()) error("业务响应命令号不匹配")
+    if (responseHeaderFields.uint(5) != command.toLong()) {
+      throw IclassWecomException(IclassWecomException.Stage.SESSION, "业务响应命令号不匹配")
+    }
     val resultCode = responseHeaderFields.uint(7) ?: 0
-    if (resultCode != 0L) error("业务响应返回失败: $resultCode")
+    if (resultCode != 0L) {
+      throw IclassWecomException(IclassWecomException.Stage.OAUTH, "业务响应返回失败: $resultCode")
+    }
     val bodyRaw =
         if (marker == IclassWecomProtocol.FRAME_ENCRYPTED) {
           IclassWecomProtocol.aesDecrypt(session.sessionKey, responseBody)
@@ -309,14 +373,16 @@ internal class IclassWecomClient(
   }
 
   private fun decodeFrame(data: ByteArray): Triple<Int, ByteArray, ByteArray> {
-    if (data.size < 6) error("帧太短")
+    if (data.size < 6) throw IclassWecomException(IclassWecomException.Stage.SESSION, "帧太短")
     val marker = data[0].toInt() and 0xff
     if (
         marker != IclassWecomProtocol.FRAME_PLAIN && marker != IclassWecomProtocol.FRAME_ENCRYPTED
     ) {
-      error("帧标记异常: $marker")
+      throw IclassWecomException(IclassWecomException.Stage.SESSION, "帧标记异常: $marker")
     }
-    if (data.last().toInt() and 0xff != marker) error("帧尾标记不匹配")
+    if (data.last().toInt() and 0xff != marker) {
+      throw IclassWecomException(IclassWecomException.Stage.SESSION, "帧尾标记不匹配")
+    }
     val headerLength =
         ((data[1].toInt() and 0xff) shl 24) or
             ((data[2].toInt() and 0xff) shl 16) or

@@ -88,7 +88,8 @@ class SigninApi(
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
-          return Result.failure(IllegalStateException(e.message ?: "企业微信授权失败", e))
+          val classified = cn.edu.ubaa.api.local.IclassScanSignin.classify(e)
+          return Result.failure(IllegalStateException(classified.userMessage(), classified))
         }
     return currentBackend().performSigninWithCode(courseId, code)
   }
