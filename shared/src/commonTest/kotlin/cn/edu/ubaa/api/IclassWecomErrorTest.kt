@@ -11,9 +11,7 @@ class IclassWecomErrorTest {
   @Test
   fun `each stage maps to a distinct user message`() {
     val messages =
-        IclassWecomException.Stage.entries.map {
-          IclassWecomException(it, "detail").userMessage()
-        }
+        IclassWecomException.Stage.entries.map { IclassWecomException(it, "detail").userMessage() }
     assertEquals(messages.size, messages.toSet().size, "四个阶段的用户提示不应相同: $messages")
     messages.forEach { assertTrue(it.isNotBlank(), "提示不能为空") }
   }

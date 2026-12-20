@@ -28,8 +28,8 @@ internal object IclassScanSignin {
   }
 
   /**
-   * 把企微链路上任何异常转成 [IclassWecomException]（网络类错误也分类），供上层取 `userMessage()`。
-   * 已在 [IclassWecomException] 里的一律原样返回。
+   * 把企微链路上任何异常转成 [IclassWecomException]（网络类错误也分类），供上层取 `userMessage()`。 已在 [IclassWecomException]
+   * 里的一律原样返回。
    */
   fun classify(error: Throwable): IclassWecomException =
       when (error) {
