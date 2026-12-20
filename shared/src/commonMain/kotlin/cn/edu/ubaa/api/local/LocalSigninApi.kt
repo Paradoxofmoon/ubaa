@@ -199,7 +199,7 @@ internal class LocalSigninApiBackend : SigninApiBackend {
   }
 
   /** 带企微 OAuth code 的签到提交（由上层企微流程提供 code）。 */
-  internal suspend fun performSigninWithCode(
+  override suspend fun performSigninWithCode(
       courseId: String,
       wecomOAuthCode: String,
   ): Result<SigninActionResponse> = performSignin(courseId, wecomOAuthCode, allowRetry = true)

@@ -3,6 +3,7 @@ package cn.edu.ubaa.ui.screens.signin
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cn.edu.ubaa.api.feature.SigninApi
+import cn.edu.ubaa.api.storage.CredentialStore
 import cn.edu.ubaa.model.dto.SigninClassDto
 import cn.edu.ubaa.ui.common.state.Loadable
 import kotlinx.coroutines.Job
@@ -77,10 +78,21 @@ class SigninViewModel(
     if (_uiState.value.signingInCourseId != null) return
     val generation = ++signinGeneration
     _uiState.value = _uiState.value.copy(signingInCourseId = courseId, signinResult = null)
+    // 层 3：用保存的统一认证凭据走企微原生链路（需要「记住密码」才拿得到明文密码）。
+    val username = CredentialStore.getUsername().orEmpty()
+    val password = CredentialStore.getPassword().orEmpty()
+    if (username.isBlank() || password.isBlank()) {
+      _uiState.value =
+          _uiState.value.copy(
+              signingInCourseId = null,
+              signinResult = "签到需要先在设置里开启「记住密码」（用企微授权换签到签名）",
+          )
+      return
+    }
     signinJob =
         viewModelScope.launch {
           signinApi
-              .performSignin(courseId)
+              .performSigninWithWecom(courseId, username, password)
               .onSuccess { response ->
                 if (generation != signinGeneration) return@onSuccess
                 _uiState.value =

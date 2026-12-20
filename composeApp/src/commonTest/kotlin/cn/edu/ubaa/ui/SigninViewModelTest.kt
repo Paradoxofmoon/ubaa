@@ -2,12 +2,15 @@ package cn.edu.ubaa.ui
 
 import cn.edu.ubaa.api.feature.SigninApi
 import cn.edu.ubaa.api.feature.SigninApiBackend
+import cn.edu.ubaa.api.storage.CredentialStore
+import com.russhwolf.settings.MapSettings
 import cn.edu.ubaa.model.dto.SigninActionResponse
 import cn.edu.ubaa.model.dto.SigninClassDto
 import cn.edu.ubaa.model.dto.SigninStatusResponse
 import cn.edu.ubaa.ui.common.state.Loadable
 import cn.edu.ubaa.ui.screens.signin.SigninViewModel
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -25,6 +28,12 @@ import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SigninViewModelTest {
+  @BeforeTest
+  fun setUp() {
+    CredentialStore.settings = MapSettings()
+    CredentialStore.saveCredentials("22373333", "secret-password")
+  }
+
   @AfterTest
   fun tearDown() {
     Dispatchers.resetMain()
@@ -120,8 +129,26 @@ class SigninViewModelTest {
     assertTrue(viewModel.hasTodayLoaded())
   }
 
+  @Test
+  fun `perform signin without saved credentials asks to remember password`() = runTest {
+    setMainDispatcher(testScheduler)
+    val backend = ScriptedSigninBackend()
+    CredentialStore.settings = MapSettings() // 清空凭据
+    val viewModel = createViewModel(backend)
+
+    viewModel.performSignin("c1")
+    advanceUntilIdle()
+
+    assertTrue(backend.signinCalls.isEmpty(), "无凭据时不应发起签到请求")
+    val message = viewModel.uiState.value.signinResult.orEmpty()
+    assertTrue(message.contains("记住密码"), "message=$message")
+    assertNull(viewModel.uiState.value.signingInCourseId)
+  }
+
   private fun createViewModel(backend: SigninApiBackend): SigninViewModel =
-      SigninViewModel(SigninApi { backend })
+      SigninViewModel(
+          SigninApi(backendProvider = { backend }, wecomCodeProvider = { _, _ -> "fake-wecom-code" })
+      )
 
   private fun setMainDispatcher(scheduler: TestCoroutineScheduler) {
     Dispatchers.setMain(StandardTestDispatcher(scheduler))
@@ -153,6 +180,16 @@ class SigninViewModelTest {
           classScript.removeFirstOrNull() ?: (0L to Result.success(SigninStatusResponse(0, "ok")))
       if (script.first > 0) delaySwallowingCancellation(script.first)
       return script.second
+    }
+
+    val signinWithCodeCalls = mutableListOf<Pair<String, String>>()
+
+    override suspend fun performSigninWithCode(
+        courseId: String,
+        wecomOAuthCode: String,
+    ): Result<SigninActionResponse> {
+      signinWithCodeCalls += courseId to wecomOAuthCode
+      return performSignin(courseId)
     }
 
     override suspend fun performSignin(courseId: String): Result<SigninActionResponse> {

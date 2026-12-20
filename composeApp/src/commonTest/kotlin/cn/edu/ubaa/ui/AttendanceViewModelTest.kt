@@ -186,7 +186,7 @@ class AttendanceViewModelTest {
   }
 
   private fun createViewModel(backend: SigninApiBackend): AttendanceViewModel =
-      AttendanceViewModel(SigninApi { backend })
+      AttendanceViewModel(SigninApi(backendProvider = { backend }))
 
   private fun setMainDispatcher(scheduler: TestCoroutineScheduler) {
     Dispatchers.setMain(StandardTestDispatcher(scheduler))
