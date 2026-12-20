@@ -190,12 +190,32 @@ internal class LocalSigninApiBackend : SigninApiBackend {
     return Result.failure(signinLoadFailedApiException())
   }
 
+  /**
+   * 扫码签到提交。`wecomOAuthCode` 必须是由企微 OAuth 授权链换到的 code（`get_sign_secret` 校验）。
+   * 没有企微环境拿不到它——因此该函数在普通 SSO 会话下会返回「需要企业微信授权」类失败。
+   */
   override suspend fun performSignin(courseId: String): Result<SigninActionResponse> {
-    return performSignin(courseId, allowRetry = true)
+    return performSignin(courseId, null, allowRetry = true)
   }
 
+  /** 带企微 OAuth code 的签到提交（由上层企微流程提供 code）。 */
+  internal suspend fun performSigninWithCode(
+      courseId: String,
+      wecomOAuthCode: String,
+  ): Result<SigninActionResponse> = performSignin(courseId, wecomOAuthCode, allowRetry = true)
+
+  /**
+   * 扫码签到提交（2026-12 起的签名协议，见 [IclassScanSignProtocol]）。
+   *
+   * 流程：企业微信 OAuth code → `get_sign_secret.action` → `taskid` + `signSecret` →
+   * `HMAC-SHA256(signSecret, "JYDSIGN" + taskid + nonce + "stu_scan_sign")` →
+   * `POST stu_scan_sign.action?courseSchedId=&timestamp=&id=&taskid=&nonce=&signature=`。
+   *
+   * 企微 OAuth code 是硬前置条件（服务端会向企微校验），没有企微环境时无法取得。
+   */
   private suspend fun performSignin(
       courseId: String,
+      wecomOAuthCode: String?,
       allowRetry: Boolean,
   ): Result<SigninActionResponse> {
     val authSession =
@@ -206,7 +226,6 @@ internal class LocalSigninApiBackend : SigninApiBackend {
         } catch (e: CancellationException) {
           throw e
         } catch (_: Exception) {
-          null
         }
     if (signinSession == null) {
       val error = loginLastError ?: "iclass 登录失败"
@@ -229,18 +248,57 @@ internal class LocalSigninApiBackend : SigninApiBackend {
         )
       }
 
+      // 0) 没有企微 OAuth code 时，签名材料换不到，直接给出可读的失败原因（不发送无效请求）。
+      if (wecomOAuthCode.isNullOrBlank()) {
+        return Result.success(
+            SigninActionResponse(
+                code = 400,
+                success = false,
+                message = "需要企业微信授权：请在智慧北航 App 或企业微信内打开 iClass 完成签到",
+            )
+        )
+      }
+
+      // 1) 换签名材料：get_sign_secret.action?code=<企微 oauth code>
+      val secretResponse =
+          LocalUpstreamClientProvider.shared().submitForm(
+              url = localIclassAppUrl(IclassScanSignProtocol.SIGN_SECRET_PATH),
+              formParameters = Parameters.build {},
+          ) {
+            header("sessionId", signinSession.sessionId)
+            header(HttpHeaders.Accept, "application/json")
+            parameter("code", wecomOAuthCode)
+          }
+      val secretPayload =
+          try {
+            json.parseToJsonElement(secretResponse.bodyAsText()).jsonObject
+          } catch (_: Exception) {
+            JsonObject(emptyMap())
+          }
+      val taskid = jsonStringValue(secretPayload, "taskid")
+      val signSecret = jsonStringValue(secretPayload, "signSecret")
+      if (taskid.isNullOrBlank() || signSecret.isNullOrBlank()) {
+        val raw = jsonStringValue(secretPayload, "ERRMSG") ?: "未能获取签到签名（需要企业微信授权）"
+        return Result.success(
+            SigninActionResponse(code = 400, success = false, message = sanitizeIclassError(raw))
+        )
+      }
+
+      // 2) 计算签名 + 3) 提交
+      val nonce = IclassScanSignProtocol.randomNonce()
+      val signature = IclassScanSignProtocol.sign(signSecret, taskid, nonce)
       val response =
           LocalUpstreamClientProvider.shared().submitForm(
-              url =
-                  localSigninCheckinUrl(
-                      directPath = "eschool/app/course/stu_scan_sign.action",
-                      webVpnPath = "app/course/stu_scan_sign.action",
-                  ),
-              formParameters = Parameters.build { append("id", signinSession.userId) },
+              url = localIclassAppUrl(IclassScanSignProtocol.SCAN_SIGN_PATH),
+              formParameters = Parameters.build {},
           ) {
             header("sessionId", signinSession.sessionId)
             parameter("courseSchedId", courseId)
             parameter("timestamp", timestamp)
+            parameter("id", signinSession.userId)
+            parameter("taskid", taskid)
+            parameter("nonce", nonce)
+            parameter("signature", signature)
           }
       val payload = json.parseToJsonElement(response.bodyAsText()).jsonObject
       val success =
@@ -256,9 +314,8 @@ internal class LocalSigninApiBackend : SigninApiBackend {
               } catch (e: CancellationException) {
                 throw e
               } catch (_: Exception) {
-                null
               }
-          if (refreshed != null) return performSignin(courseId, allowRetry = false)
+          if (refreshed != null) return performSignin(courseId, wecomOAuthCode, allowRetry = false)
         }
       }
       Result.success(
@@ -497,6 +554,27 @@ private fun signinLoadFailedApiException(): ApiCallException =
         status = HttpStatusCode.BadGateway,
         code = "signin_load_failed",
     )
+
+/**
+ * iClass App 接口（`/app/...`）的地址：直连走 8346（与登录/考勤一致的 App 前端），WebVPN 走 8347 网关。
+ *
+ * 注意：两个出口的前缀后缀不同（直连 8346 不需要 /eschool），由 [localUpstreamUrl] 统一包装。
+ */
+private fun localIclassAppUrl(path: String): String =
+    localUpstreamUrl(
+        when (ConnectionRuntime.currentMode()) {
+          ConnectionMode.WEBVPN -> "https://iclass.buaa.edu.cn:8347$path"
+          else -> "https://iclass.buaa.edu.cn:8346$path"
+        }
+    )
+
+private fun sanitizeIclassError(raw: String): String =
+    when {
+      "企业微信" in raw && "code" in raw -> "需要企业微信授权（企业微信 OAuth code）"
+      "企业微信" in raw -> "企业微信授权失败，请在智慧北航/企业微信中重新打开"
+      "用户不存在" in raw -> "签到账号不存在，请联系管理员"
+      else -> raw
+    }
 
 // 8347（WebVPN/iclass https）的签到提交入口没有 /eschool 前缀，端口和路径需要一起选择。
 private fun localSigninCheckinUrl(directPath: String, webVpnPath: String = directPath): String {

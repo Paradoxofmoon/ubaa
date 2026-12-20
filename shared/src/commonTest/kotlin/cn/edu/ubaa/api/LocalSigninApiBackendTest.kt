@@ -6,6 +6,8 @@ import cn.edu.ubaa.api.feature.SigninApi
 import cn.edu.ubaa.api.local.LocalAuthSession
 import cn.edu.ubaa.api.local.LocalAuthSessionStore
 import cn.edu.ubaa.api.local.LocalCookieStore
+import cn.edu.ubaa.api.local.IclassScanSignProtocol
+import cn.edu.ubaa.api.local.LocalSigninApiBackend
 import cn.edu.ubaa.api.local.LocalUpstreamClientProvider
 import cn.edu.ubaa.api.local.LocalWebVpnSupport
 import cn.edu.ubaa.model.dto.UserData
@@ -263,13 +265,85 @@ class LocalSigninApiBackendTest {
                 headers =
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
-        request.url.toString() ==
-            "http://iclass.buaa.edu.cn:8081/eschool/app/course/stu_scan_sign.action?courseSchedId=course-1&timestamp=1713600000" ->
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.encodedPath == "/app/course/get_sign_secret.action" -> {
+          assertEquals("wecom-code-1", request.url.parameters["code"])
+          respond(
+              content =
+                  ByteReadChannel(
+                      """{"STATUS":"0","taskid":"task-1","signSecret":"0123456789abcdef0123456789abcdef"}"""
+                  ),
+              status = HttpStatusCode.OK,
+              headers =
+                  headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+          )
+        }
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.encodedPath == "/app/course/stu_scan_sign.action" -> {
+          val nonce = request.url.parameters["nonce"] ?: error("missing nonce")
+          assertEquals("task-1", request.url.parameters["taskid"])
+          assertEquals(8, nonce.length)
+          assertEquals(
+              IclassScanSignProtocol.sign("0123456789abcdef0123456789abcdef", "task-1", nonce),
+              request.url.parameters["signature"],
+          )
+          assertEquals("1713600000", request.url.parameters["timestamp"])
+          assertEquals("course-1", request.url.parameters["courseSchedId"])
+          respond(
+              content =
+                  ByteReadChannel("""{"STATUS":0,"ERRMSG":"签到成功","result":{"stuSignStatus":1}}"""),
+              status = HttpStatusCode.OK,
+              headers =
+                  headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+          )
+        }
+        else -> error("Unexpected url: ${request.url}")
+      }
+    }
+    useMockUpstream(engine)
+
+    val result =
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
+            .performSigninWithCode("course-1", "wecom-code-1")
+
+    assertTrue(result.isSuccess)
+    assertEquals(true, result.getOrNull()?.success)
+    assertEquals("签到成功", result.getOrNull()?.message)
+  }
+
+  @Test
+  fun `perform signin without wecom oauth code reports authorization required`() = runTest {
+    val loginName = "Rjc1QkJDMUMxNzVENkY0NkZCNzFDMEM5RjYwNzg4RDg="
+    val engine = MockEngine { request ->
+      when {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.parameters["type"] == "jumpMyCenter" ->
+            respond(
+                content = ByteReadChannel(""),
+                status = HttpStatusCode.Found,
+                headers =
+                    headersOf(
+                        HttpHeaders.Location,
+                        "https://iclass.buaa.edu.cn:8346/?loginName=$loginName&type=jumpMyCenter#/MyCenter",
+                    ),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8347 &&
+            request.url.encodedPath == "/app/user/login.action" ->
             respond(
                 content =
-                    ByteReadChannel(
-                        """{"STATUS":0,"ERRMSG":"签到成功","result":{"stuSignStatus":1}}"""
-                    ),
+                    ByteReadChannel("""{"STATUS":0,"result":{"id":"user-1","sessionId":"session-1"}}"""),
+                status = HttpStatusCode.OK,
+                headers =
+                    headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+        request.url.toString() ==
+            "http://iclass.buaa.edu.cn:8081/app/common/get_timestamp.action" ->
+            respond(
+                content = ByteReadChannel("""{"timestamp":"1713600000"}"""),
                 status = HttpStatusCode.OK,
                 headers =
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
@@ -282,8 +356,11 @@ class LocalSigninApiBackendTest {
     val result = SigninApi().performSignin("course-1")
 
     assertTrue(result.isSuccess)
-    assertEquals(true, result.getOrNull()?.success)
-    assertEquals("签到成功", result.getOrNull()?.message)
+    assertEquals(false, result.getOrNull()?.success)
+    assertTrue(
+        result.getOrNull()?.message?.contains("企业微信") == true,
+        "message=${result.getOrNull()?.message}",
+    )
   }
 
   @Test
@@ -336,8 +413,21 @@ class LocalSigninApiBackendTest {
                 headers =
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
-        request.url.toString() ==
-            "http://iclass.buaa.edu.cn:8081/eschool/app/course/stu_scan_sign.action?courseSchedId=course-1&timestamp=1713600000" ->
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.encodedPath == "/app/course/get_sign_secret.action" ->
+            respond(
+                content =
+                    ByteReadChannel(
+                        """{"STATUS":"0","taskid":"task-1","signSecret":"0123456789abcdef0123456789abcdef"}"""
+                    ),
+                status = HttpStatusCode.OK,
+                headers =
+                    headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.encodedPath == "/app/course/stu_scan_sign.action" ->
             respond(
                 content =
                     ByteReadChannel(
@@ -352,12 +442,14 @@ class LocalSigninApiBackendTest {
     }
     useMockUpstream(engine)
 
-    val api = SigninApi()
-    val classes = api.getTodayClasses()
-    val signin = api.performSignin("course-1")
+    val classes = SigninApi().getTodayClasses()
+    val signin =
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
+            .performSigninWithCode("course-1", "wecom-code-1")
 
     assertTrue(classes.isSuccess, classes.exceptionOrNull()?.message.orEmpty())
     assertTrue(signin.isSuccess, signin.exceptionOrNull()?.message.orEmpty())
+    assertEquals(true, signin.getOrNull()?.success)
     assertEquals(1, loginRequests)
   }
 
@@ -452,8 +544,21 @@ class LocalSigninApiBackendTest {
                 headers =
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
-        request.url.toString() ==
-            "http://iclass.buaa.edu.cn:8081/eschool/app/course/stu_scan_sign.action?courseSchedId=course-1&timestamp=1713600000" ->
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.encodedPath == "/app/course/get_sign_secret.action" ->
+            respond(
+                content =
+                    ByteReadChannel(
+                        """{"STATUS":"0","taskid":"task-1","signSecret":"0123456789abcdef0123456789abcdef"}"""
+                    ),
+                status = HttpStatusCode.OK,
+                headers =
+                    headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.encodedPath == "/app/course/stu_scan_sign.action" ->
             respond(
                 content =
                     ByteReadChannel(
@@ -468,7 +573,9 @@ class LocalSigninApiBackendTest {
     }
     useMockUpstream(engine)
 
-    val result = SigninApi().performSignin("course-1")
+    val result =
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
+            .performSigninWithCode("course-1", "wecom-code-1")
 
     assertTrue(result.isSuccess)
     assertEquals(
@@ -517,14 +624,11 @@ class LocalSigninApiBackendTest {
                 headers =
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
-        request.url
-            .toString()
-            .startsWith(
-                "http://iclass.buaa.edu.cn:8081/eschool/app/course/stu_scan_sign.action"
-            ) -> {
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.encodedPath == "/app/course/get_sign_secret.action" -> {
           signinRequests++
           if (signinRequests == 1) {
-            // First attempt: session expired
             respond(
                 content = ByteReadChannel("""{"STATUS":"1","ERRMSG":"请重新登录","result":{}}"""),
                 status = HttpStatusCode.OK,
@@ -532,7 +636,20 @@ class LocalSigninApiBackendTest {
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
           } else {
-            // Retry after session refresh: success
+            respond(
+                content =
+                    ByteReadChannel(
+                        """{"STATUS":"0","taskid":"task-1","signSecret":"0123456789abcdef0123456789abcdef"}"""
+                    ),
+                status = HttpStatusCode.OK,
+                headers =
+                    headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+          }
+        }
+        request.url.host == "iclass.buaa.edu.cn" &&
+            request.url.port == 8346 &&
+            request.url.encodedPath == "/app/course/stu_scan_sign.action" ->
             respond(
                 content =
                     ByteReadChannel(
@@ -542,14 +659,14 @@ class LocalSigninApiBackendTest {
                 headers =
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
-          }
-        }
         else -> error("Unexpected url: ${request.url}")
       }
     }
     useMockUpstream(engine)
 
-    val result = SigninApi().performSignin("course-1")
+    val result =
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
+            .performSigninWithCode("course-1", "wecom-code-1")
 
     assertTrue(result.isSuccess)
     assertEquals(true, result.getOrNull()?.success, "should succeed after retry")
@@ -604,8 +721,17 @@ class LocalSigninApiBackendTest {
                 headers =
                     headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
-        upstreamUrl ==
-            "https://iclass.buaa.edu.cn:8347/app/course/stu_scan_sign.action?courseSchedId=course-1&timestamp=1713600000" ->
+        upstreamUrl.startsWith("https://iclass.buaa.edu.cn:8347/app/course/get_sign_secret.action") ->
+            respond(
+                content =
+                    ByteReadChannel(
+                        """{"STATUS":"0","taskid":"task-1","signSecret":"0123456789abcdef0123456789abcdef"}"""
+                    ),
+                status = HttpStatusCode.OK,
+                headers =
+                    headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+        upstreamUrl.startsWith("https://iclass.buaa.edu.cn:8347/app/course/stu_scan_sign.action") ->
             respond(
                 content =
                     ByteReadChannel(
@@ -620,7 +746,9 @@ class LocalSigninApiBackendTest {
     }
     useMockUpstream(engine)
 
-    val result = SigninApi().performSignin("course-1")
+    val result =
+        (DefaultApiFactory.signinApi() as LocalSigninApiBackend)
+            .performSigninWithCode("course-1", "wecom-code-1")
 
     assertTrue(result.isSuccess, result.exceptionOrNull()?.message.orEmpty())
     assertEquals(
@@ -638,7 +766,13 @@ class LocalSigninApiBackendTest {
         observedUpstreamUrls.any {
           it.startsWith("https://iclass.buaa.edu.cn:8347/app/course/stu_scan_sign.action")
         },
-        "signin submit should use iclass 8347 app path (no /eschool) in webvpn mode",
+        "signin submit should use iclass 8347 app path in webvpn mode",
+    )
+    assertTrue(
+        observedUpstreamUrls.any {
+          it.startsWith("https://iclass.buaa.edu.cn:8347/app/course/get_sign_secret.action")
+        },
+        "sign secret should use iclass 8347 app path in webvpn mode",
     )
   }
 
