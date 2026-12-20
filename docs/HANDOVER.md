@@ -210,6 +210,18 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 - **CI 排错记录**：`bce961f` 首推报 4 处编译错 → `b564327`（checksum 类型、lambda smart cast）→ `072e472`（`Any` 类型 LUB）→ `7b63d1c`（catch 显式 null）→ `fe12739`（iOS `kCCAlgorithmHMAC` 不存在 → 改占位）。**Kotlin 对 `try { T? } catch { }` 的 LUB 是 `Any`**，catch 必须显式写 `null` 才有正确类型。
 - **未做**：把 `SigninApi.performSignin` 的 UI 调用接上 `performSigninWithCode`（`SigninViewModel` / 首页待办仍走旧的 `performSignin(courseId)`，点击只会得到「需要企业微信授权」提示）；`IclassScanSignin.performSignin` 需要明文账号密码（`LocalSigninApiBackend` 的现有会话不存密码），接线时需要产品决定从哪拿凭据（`CredentialStore`?）。
 
+#### 4.4.2 错误分类与安装包（2026-12-21 03:1x）
+
+- **错误分阶段**：新增 `IclassWecomException(stage: CONFIG/LOGIN/SESSION/OAUTH)`（`api/local/IclassWecomException.kt`），
+  `IclassWecomClient` 全部 `error()` 改抛该异常；`IclassScanSignin.classify()` 把未知异常兜底 CONFIG；
+  `SigninApi.performSigninWithWecom` 失败时返回 `userMessage()`（不再泄漏技术细节）。阶段提示：
+  CONFIG＝「无法连接企业微信授权服务（请检查网络…）」/ LOGIN＝「企业微信登录失败：账号或密码不正确」/
+  SESSION＝「企业微信会话建立失败，请重试」/ OAUTH＝「企业微信授权被拒绝：请确认已在智慧北航 / 企业微信中登录过 iClass」。
+- **UI 接线**：`SigninViewModel.performSignin` 读 `CredentialStore`（账号+密码），无凭据提示「记住密码」；有则走 `performSigninWithWecom`。
+- **测试**：`IclassWecomErrorTest`（阶段提示互异 / classify 兜底）。
+- **CI**：`1402a61` 全绿（Test Compilation / Build Android APK / Auto Format）。
+- **APK**：`/var/minis/mounts/minis/UBAA-Android-v1.10.0-20261221-企微签到.apk`（29.0 MB，sha256 `447ec1ee…`，来自 run 50667680652 的 `ubaa-release` artifact，HEAD `1402a61`）。
+
 ### 4.5 NFC 校园卡读取器（只读）与本地签到
 
 - `composeApp/.../ui/screens/nfc/`：`CampusCardReaderScreen`、`CampusCardModels`、Android `CampusCardReader.android.kt`（MifareUltralight? 实为 M1 扇区读 + CPU 卡号）、`MifareSummaryReader.kt`（纯函数解析 M1 摘要：排除扇区尾块/块 0、4K 卡用 `sectorToBlock`）、`hexByte` 纯 Kotlin 十六进制（避免 `String.format` 在 iOS/JS/Wasm 不可用）。
