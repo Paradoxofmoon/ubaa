@@ -232,9 +232,15 @@ internal object IclassWecomProtocol {
     if (clear.size < 8) error("invalid AES plaintext")
     val payloadSize = clear.size - 4
     val body = clear.copyOfRange(0, payloadSize)
-    val stored = clear[payloadSize]
-    val expected = fnv1a(body)
-    if (expected != stored) error("AES checksum mismatch")
+    val stored = clear.copyOfRange(payloadSize, payloadSize + 4)
+    val expected =
+        byteArrayOf(
+            (fnv1a(body) ushr 24).toByte(),
+            (fnv1a(body) ushr 16).toByte(),
+            (fnv1a(body) ushr 8).toByte(),
+            fnv1a(body).toByte(),
+        )
+    if (!expected.contentEquals(stored)) error("AES checksum mismatch")
     return body.copyOfRange(0, body.size - 4)
   }
 
