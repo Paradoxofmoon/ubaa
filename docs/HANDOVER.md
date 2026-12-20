@@ -1,7 +1,7 @@
 # UBAA 开发交接文档（Paradoxofmoon/ubaa）
 
-> 最后更新：2026-12-21 01:25（Asia/Shanghai）
-> 维护约定（**分工**）：**AI 维护** = §1–§9（项目/环境/已实现功能/开发内容/代码地图/待办中的 AI 侧项/测试/踩坑/更新记录）：每次开发、修复、发布后更新顶部日期、相关小节与「更新记录」，与代码改动同一次 commit 提交。**用户自维护** = 文末「§10 用户自维护区」（真机走查结论、真实账号实测、扫码签到 Phase 0 等 AI 做不了或需本人操作的事）：**由用户手写，AI 不修改该节、不代写、不跟踪**。交接时先读本文，再看 `README.md` 与 `git log`。
+> 最后更新：2026-12-21 01:40（Asia/Shanghai）
+> 维护约定：**全节由 AI 维护** = §1–§10。每次开发、修复、发布后更新顶部日期、相关小节与「更新记录」，与代码改动同一次 commit 提交。§10「用户自维护区」是 **AI 整理、用户确认** 的区（真机走查结论、真实账号实测、扫码签到 Phase 0 等 AI 做不了或需本人操作的事）：AI 负责把用户口述/日志里的结论落进文档，不代填未经用户确认的内容。交接时先读本文，再看 `README.md` 与 `git log`。
 
 ---
 
@@ -249,7 +249,7 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 - 无（当前编译、测试、CI 均绿）。
 
 ### P1（需用户操作/验证的事项）
-- 统一放在文末「§10 用户自维护区」：由用户手写与维护（真机走查、考勤明细实测、扫码签到 Phase 0 等 AI 做不了或需本人操作确认的部分）。**AI 侧不代写、不跟踪该节**；AI 只在与代码相关的上下文（如 §4.3、§4.4）记录「代码当前状态 / 已知的接口事实」，实测结论以 §10 为准。
+- 统一放在文末「§10 用户自维护区」：由 AI 根据用户实测/口述**记录并更新**（真机走查、考勤明细实测、扫码签到 Phase 0 等需本人操作确认的部分），用户确认后生效；不是「AI 不碰」。代码相关事实同时写在 §4.3、§4.4，实测结论以 §10 为准。
 - 装包相关：手机内部存储若报 `not enough space`，先 `adb shell pm trim-caches 12G` 再装（见 §2.3）。
 
 ### P2（审计遗留，可后续做）
@@ -306,7 +306,7 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 |---|---|---|
 | 2026-12-21 | **扫码签到结论更新**：用户完成完整鉴权后实测 → 必须企业微信 OAuth code，原生「识别二维码+直提」不可行；§3/§4.4/§6 已更正（此前可行性评估作废，并写明误判原因）；签到入口清理方案列 P2 待用户决定 | 本次文档提交 |
 | 2026-12-21 | 补「二维码识别能否代替微信/企微环境」可行性评估（§4.4）：识别已验证；直接 POST 不依赖企微有证据但需 Phase 0 真码验证（**已被下一条实测推翻**） | 本次文档提交 |
-| 2026-12-21 | 交接文档拆分维护范围：§1–§9 由 AI 维护；新增 §10「用户自维护区」由用户手写（AI 不修改该节） | 本次文档提交 |
+| 2026-12-21 | 交接文档拆分维护范围：§1–§9 由 AI 维护；新增 §10「用户自维护区」由用户手写（AI 不修改该节）→ 同日 01:2x 改为 **§1–§10 均由 AI 维护**（§10 改为「AI 整理、用户确认」），并补入 12-21 扫码签到三次实测记录、企微配置公钥、待确认项 | 本次文档提交 |
 | 2026-12-20 | 统一六处支付入口 UI（共享 `PayChannelDialog`/`PayLoginRequiredDialog`/`PayNoticeBar`、校园卡/电费改「点支付→弹窗选渠道」、修取消残留提示条、校车按钮文案）；真机 22:43 安装待走查；本文档创建 | `598307e`、本文档提交 |
 | 2026-12-19 | 修复收银台残留旧 `connect.sid` 导致跳登录页（`buildCcpayWebViewDomainCookies`），真机验证支付成功；干净正式包 14:13 安装；CI 绿 | `a21b403`、`f44aa02` |
 | 2026-12-18 | 新增考勤查询（`81440b8`）；Phase 0 适配实测二维码格式（`4942199`）；第二轮团队审查修复 + 全量格式化；推送并 CI 绿 | `81440b8`、`4942199`、`c752730` 等 |
@@ -316,15 +316,47 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 
 ---
 
-## 10. 用户自维护区（由用户手写，AI 不修改）
+## 10. 用户自维护区（AI 整理，用户确认）
 
-> **本节归用户维护**：AI 做不了、需要你本人操作或确认的事（真机走查结果、真实账号实测、扫码签到 Phase 0、手机端事项等）。**AI 不修改、不代写、不跟踪本节任何内容**；AI 只在 §1–§9 维护与代码相关的部分。实测结论以本节为准。
->
-> 写法随意：按日期追加「做了什么 → 结果/结论 → 后续动作」即可。下面几行是 2026-12-20 划分维护范围时的初始占位（可随意改写或删除）。
+> **本节由 AI 整理、用户确认**（2026-12-21 起由「AI 不修改」改为「AI 维护」）。记录真实账号实测、真机走查、需本人操作才能完成的事项。实测结论以本节为准；代码侧事实见 §4.3 / §4.4。
 
-| 日期 | 事项 | 结果 / 结论 | 后续动作 |
+### 10.1 时间线（2026-12-21 凌晨，扫码签到三次实测）
+
+| 时间 | 做了什么 | 结果 / 结论 | 后续 |
 |---|---|---|---|
-| （待填） | 支付 UI 统一（`598307e`，12-20 22:43 装包）真机走查 |  |  |
-| （待填） | 考勤查询明细（点开一门课能否看到每次课明细） |  |  |
-| （待填） | 扫码签到 Phase 0（`local.properties` 凭据 + 下一堂课真实二维码） |  |  |
-| （待填） | 手机存储清理 |  |  |
+| 00:21 | 用 8346 浏览器会话 + `sessionId` 头，POST `/eschool/app/course/stu_scan_sign.action?courseSchedId=2547463&timestamp=1797591086583&id=184403` | `{"STATUS":"1","ERRCODE":"101","ERRMSG":"签到失败！"}`；不带 `id` 时 `ERRCODE 100 !appMsg.qxktSign!`；`id=1` → `ERRCODE 100 用户不存在!`（**id 先校验**） | 当时误判为「重复签到 / 已签过」 |
+| 00:40 | 解码用户拍的真实二维码（cv2.QRCodeDetector，12-18 18:51 的软物质科学导论） | 真实格式 `http://iclass.buaa.edu.cn:8081/app/course/stu_scan_sign.action?courseSchedId=2547463&timestamp=1797591086583` —— **没有 `signId`**；`signId` 那套是自己造的 | 推翻旧结论，写进 §4.4 |
+| 00:5x | 查 UBAA（BUAASubnet，Rust）源码 `features/signin/scan.rs` | 现行协议是 **企微 OAuth code → `get_sign_secret.action` → `signSecret` + `taskid` → `nonce`(8位) + `HMAC-SHA256("JYDSIGN"+taskid+nonce+"stu_scan_sign")`** 签名后 POST；OAuth 入口 `open.weixin.qq.com/connect/oauth2/authorize?appid=ww11558f83e7dcb7cb&…&agentid=1000191` | 记录在 §4.4 |
+| 00:5x | 8346 实测 `POST /app/course/get_sign_secret.action`：无 code → `ERRCODE 100 企业微信code不能为空`；带乱填 code（abc/12345678/0）→ `ERRCODE 101 企业微信授权失败，请重新打开` | 接口存在，**code 被服务端向企微真校验**，伪造无效 | — |
+| 00:5x | 8346 `stu_scan_sign` 带/不带 `sessionId` 头都 101；带 `taskid&nonce&signature`（空值）仍 101 | `sessionId` 不是门，缺的是**签名材料** | — |
+| 00:5x | 8181 `POST /app/course/stu_auto_sign.action`（带 `Sessionid`，字段齐全） | 恒 **302 → `/jsp/error.jsp`**；换 `courseSchedId`（真/假）无差异；换微信 UA（`wxwork/4.1.30` `MicroMessenger/7.0.1`）仍 302 | 该写接口已对该会话关闭 |
+| 01:0x | 企微配置接口可达性 | `GET https://qywx.buaa.edu.cn/wework_admin/client_corp_conf?...` → **200**（15KB），`corp_id=1970324978471846`，`login_type.certificateinfo.content` 里 base64 解得 **294 字节 RSA 证书（`corprsa`）** | 见 10.3 |
+
+**最终判定（用户 2026-12-21 完整鉴权后实测确认）**：iClass 扫码签到**必须企业微信 OAuth code**；普通 SSO / 原生直提走不通 → **ScanSignin Phase 1 不做**（§4.4 已记）。
+
+### 10.2 本次真机/实测数据（可复用的数字）
+
+- 账号：`userId = 184403`，学号 `24231511`，姓名 严荣涛。
+- 登录态：`sso_buaa_token`（JWT，约 367 字符）+ 页面 bundle 的 **`sessionId: N0M2QjlCM0EyMDBENzBCRkZCNzFDMEM5RjYwNzg4RDg=`**（axios 自动加；**手工请求要自己加**，否则 `/eschool` 类接口 `ERRCODE 110 用户未登录`）。
+- 学期：`2026202701`（2026 年秋季，当前）。
+- 二维码（12-18 18:51 软物质科学导论）：`courseSchedId=2547463`，`timestamp=1797591086583`；该课考勤共 13 条，`signStatus` 全为 `1`（含 12-18 19:00–20:35 那条）。
+- 今日课程（12-21）：`get_stu_course_sched.action?id=184403&dateStr=20261221` → 1 条，高分子化学与物理，`id=2586821`（= 当日 `courseSchedId`），14:00–15:35，`signStatus=0`（未签）。
+
+### 10.3 企微侧可拿到的公开材料（供后续参考）
+
+- 配置：`GET https://qywx.buaa.edu.cn/wework_admin/client_corp_conf?version=2&platform=windows&app_version=3.5.0.4370&agency=beihang&is_pad=0` → 200，无需登录，校外可访问。
+- 字段：`corp_id = 1970324978471846`；`login_type.certificateinfo.content` 是 `k=v&k=v` 串，取 `corprsa` 做 **base64 → 294 字节 DER**（RSA 公钥），与 UBAA `client.rs` 的 `certificate_der()` 一致。**说明 qywx 登录的 RSA 公钥是公开可取，不需要逆向。**
+- 企微原生私链（UBAA `auth/ibuaa/*`）：`/cgi-bin/unkey` 命令 5006 `ad_domain_login_task`（RSA 登录）→ 3004 `get_st` → 10 `get_hkey` → 131 **`check_oauth2`**（换含 `code` 的回调）。
+- 现状：**不做企微原生协议的模拟**（用户 12-21 决定）；需要的话另开任务，但注意它不是「几行 HMAC」，是约 600–700 行加密帧代码。
+
+### 10.4 本次对测试/构建的影响
+
+- 未改代码、未跑测试（本轮只更新文档）。
+- `LocalQrSigninRealIntegrationTest`（Phase 0，gated）的假设已被否决，保留为历史参考；`performSignin` 为死路径（§6 P2 待清理，未动）。
+
+### 10.5 待用户确认/未做
+
+- [ ] §6 P2「签到入口清理」选 ①（改成「去企业微信签到」引导）还是 ②（直接移除按钮 + 旧 `performSignin` + Phase 0 测试）——**用户尚未答复**。
+- [ ] 考勤查询明细（`get_my_course_sign_detail.action`）真机点开一门课是否出数据——**HANDOVER §4.3 标注待确认，本轮未在真机验证**（服务端 curl 实测可用，返回 13 条）。
+- [ ] 支付 UI 统一（`598307e`，12-20 22:43 装包）真机走查结果——**未填入**。
+- [ ] 手机存储清理——**未填入**。
