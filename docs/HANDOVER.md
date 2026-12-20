@@ -193,6 +193,23 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
   - 可做（待产品决定，见 §6 P2）：把首页待办「签到」按钮与「课程签到」页改成「**去企业微信签到**」引导（打开企业微信 / 复制 iClass 链接），并清掉旧的可误认为能签到的入口与旧 `performSignin`。
 - **历史档案（旧协议，仅供考古）**：交接包 `C:\Users\LX\Desktop\UBAA-扫码签到-交接包.md`、`ICLASS_逆向报告.md`（11 月 `signId` 时代抓包）；`D:\deepseek\ubaa-capture\`（cgyy 抓包，勿提交）。
 
+### 4.4.1 层3 实现（2026-12-21 01:5x，签名协议 + 企微原生链路）
+
+> 用户决定「做 3，忽略交接文档」后实现，CI 全绿（`Test Compilation` + `Build UBAA Android APK` + `Auto Format`，HEAD `fe12739` / auto-format `0f9cc96`）。
+
+- **新增**（shared/commonMain `api/local/`）：
+  - `IclassScanSignProtocol`：签名协议常量与算法（`sign(signSecret, taskid, nonce)` = hex HMAC-SHA256，消息 `"JYDSIGN"+taskid+nonce+"stu_scan_sign"`；`randomNonce()`；`extractOAuthCode(url)`；企微 OAuth `WECOM_OAUTH_URL`）。
+  - `IclassWecomProtocol` / `IclassWecomClient`：企微原生协议（`qywx.buaa.edu.cn`）——RSA PKCS#1 v1.5 登录（命令 5006）→ `get_st`(3004) → `get_hkey`(10) → `check_login_status`(2251) → **`check_oauth2`(131)** → callback URL 里的 `code`。
+  - `IclassWecomHttp`：Ktor 桥（`defaultWecomPost()` / `createWecomClient()`）；`IclassScanSignin`：层3 入口（`fetchWecomOAuthCode` → `performSignin`）。
+  - `PlatformIclassCrypto`（`PlatformSha256Hmac` + `PlatformAesCbcPkcs7`）与 `PlatformZlib`：expect/actual；**android/jvm 有实现，iOS/JS/Wasm 是 error 占位**（所以层3 只支持 Android/JVM）。
+- **改** `LocalSigninApi.performSignin`：改走签名协议（`get_sign_secret` → `sign` → `stu_scan_sign`，带 `taskid/nonce/signature`）；新增 `performSigninWithCode(courseId, wecomOAuthCode)`。
+  - `performSignin(courseId)`（无 code）现在**不发请求**，直接返回「需要企业微信授权：请在智慧北航 App 或企业微信内打开 iClass 完成签到」。
+  - 服务端返回 `STATUS/result.stuSignStatus=1` 才算成功（同旧逻辑）。
+  - 注意：`get_sign_secret.action` 走 8346（直连）/ 8347（WebVPN）；`get_timestamp` 走 8081（直连）/ 8347（WebVPN）——见 `localIclassAppUrl` / `localSigninCheckinUrl`。
+- **测**：`IclassScanSignProtocolTest`（HMAC 参考向量 / nonce / OAuth code / wire / frame / AES 封包）；**改写** `LocalSigninApiBackendTest` 里 5 个旧协议用例为新签名协议 mock，并新增 1 个「无 code 报企业微信授权」用例。
+- **CI 排错记录**：`bce961f` 首推报 4 处编译错 → `b564327`（checksum 类型、lambda smart cast）→ `072e472`（`Any` 类型 LUB）→ `7b63d1c`（catch 显式 null）→ `fe12739`（iOS `kCCAlgorithmHMAC` 不存在 → 改占位）。**Kotlin 对 `try { T? } catch { }` 的 LUB 是 `Any`**，catch 必须显式写 `null` 才有正确类型。
+- **未做**：把 `SigninApi.performSignin` 的 UI 调用接上 `performSigninWithCode`（`SigninViewModel` / 首页待办仍走旧的 `performSignin(courseId)`，点击只会得到「需要企业微信授权」提示）；`IclassScanSignin.performSignin` 需要明文账号密码（`LocalSigninApiBackend` 的现有会话不存密码），接线时需要产品决定从哪拿凭据（`CredentialStore`?）。
+
 ### 4.5 NFC 校园卡读取器（只读）与本地签到
 
 - `composeApp/.../ui/screens/nfc/`：`CampusCardReaderScreen`、`CampusCardModels`、Android `CampusCardReader.android.kt`（MifareUltralight? 实为 M1 扇区读 + CPU 卡号）、`MifareSummaryReader.kt`（纯函数解析 M1 摘要：排除扇区尾块/块 0、4K 卡用 `sectorToBlock`）、`hexByte` 纯 Kotlin 十六进制（避免 `String.format` 在 iOS/JS/Wasm 不可用）。
