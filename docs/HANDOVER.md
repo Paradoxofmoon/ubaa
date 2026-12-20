@@ -1,6 +1,6 @@
 # UBAA 开发交接文档（Paradoxofmoon/ubaa）
 
-> 最后更新：2026-12-21 01:05（Asia/Shanghai）
+> 最后更新：2026-12-21 01:25（Asia/Shanghai）
 > 维护约定（**分工**）：**AI 维护** = §1–§9（项目/环境/已实现功能/开发内容/代码地图/待办中的 AI 侧项/测试/踩坑/更新记录）：每次开发、修复、发布后更新顶部日期、相关小节与「更新记录」，与代码改动同一次 commit 提交。**用户自维护** = 文末「§10 用户自维护区」（真机走查结论、真实账号实测、扫码签到 Phase 0 等 AI 做不了或需本人操作的事）：**由用户手写，AI 不修改该节、不代写、不跟踪**。交接时先读本文，再看 `README.md` 与 `git log`。
 
 ---
@@ -110,8 +110,8 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 | 研讨室 | 预约（原生 + 网页兜底）、我的预约、门锁密码、入场验票码 | ✅ | 网页路径保留 `CgyyWebViewReserveScreen` |
 | 校园卡读取器（NFC） | 只读 M1/CPU 卡摘要 + 本地「刷卡签到」记录 | ✅ | 只读、不写卡、不模拟卡；不涉及支付 |
 | 考勤查询（iClass） | 学期 → 课程 → 每次课签到明细 | 🟡 | 2026-12-18 新增，见 §4.3；学期/课程接口真实账号已通，明细接口待用户确认 |
-| 课程签到（旧） | 今日课程列表 + 旧 `performSignin` | ⚠️ 挂起 | 学校已停用直接签到协议；旧入口页面仍保留但「签到」按钮不可用；扫码签到见 §4.4 |
-| 扫码签到 | 解析二维码 → 提交签到 | ⏳ Phase 0 完成，Phase 1 未写 | 见 §4.4，合规红线：不伪造 `signId`、不代签 |
+| 课程签到（旧） | 今日课程列表（`getTodayClasses` 可用）+ 旧 `performSignin` | ⛔ 签到不可用 | 旧直签协议已停用；现要求**企业微信 OAuth code**（2026-12-21 用户实测）。`SigninScreen` 与首页待办「签到」按钮待清理（见 §6 P2）；只读考勤查询见上一行 |
+| 扫码签到（原生直提） | 解析二维码 → 直接 POST 签到 | ⛔ 已否决 | 2026-12-21 用户完成完整鉴权后实测：**必须企业微信 OAuth code**，普通 SSO / 原生直提走不通；Phase 1 不做，仅保留协议记录（§4.4） |
 | 外观/设置 | 深浅色跟随系统、双图标风格、连接模式、清除缓存、检查更新/公告（需自建 `API_ENDPOINT`，默认关） | ✅ | |
 
 ---
@@ -169,26 +169,29 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 - 真机状态：**2026-12-19 12:02 日志**显示 `get_base_school_year.action` 200（2 个学期，当前 2026 秋）与 `get_myall_course.action` 200（8 门课），即学期/课程接口已用真实账号打通；**明细接口 `get_my_course_sign_detail.action` 尚未在日志里确认**（用户当天未展开课程或没反馈）。若明细报错：优先检查 `sessionId` 是否必须走 query（当前两者都带）、`teachTime` 格式、`signStatus` 取值。
 - 测试：`LocalAttendanceApiBackendTest` 6 例、`AttendanceViewModelTest` 7 例、`AttendanceFormatTest` 11 例。
 
-### 4.4 扫码签到（iClass）——Phase 0 已做，Phase 1 未开始
+### 4.4 扫码签到（iClass）——⛔ 已否决：需要企业微信 OAuth code（2026-12-21 用户实测）
 
-- **协议现状（2026-12 实测）**：老师端二维码格式已变为 `http://iclass.buaa.edu.cn:8081/app/course/stu_scan_sign.action?courseSchedId=<id>&timestamp=<ms>`（**没有 `signId`**，8081 端口、无 `/eschool`）。旧文档的 `signId` 形态已过时。
-  - 未认证探测：8081 该 URL → `{"STATUS":"1","ERRCODE":"100","ERRMSG":"!appMsg.qxktSign!"}`；8346 `/eschool/app/course/stu_scan_sign.action?courseSchedId=...&timestamp=...&id=1` → `{"STATUS":"1","ERRCODE":"100","ERRMSG":"用户不存在!"}`（说明 8346 路径接受 `courseSchedId+timestamp` 并校验 `id`）。
-  - 8347 App 接口「今日课程」：`GET /app/course/get_stu_course_sched.action?id=<uid>&dateStr=<yyyyMMdd>`（header `sessionId`）→ 字段 `id`（= `courseSchedId`）、`courseId`、`courseName`、`teacherName`、`classBeginTime`、`classEndTime`、`signStatus`（0 未签/1 已签）。`LocalSigninApi.getTodayClasses()` 已按此实现且失败可见（`b9ec7c0`）。
-- **现有代码**：
-  - `shared/.../api/local/LocalSigninApi.kt`：`getTodayClasses()`（真实可用）、旧 `performSignin(courseId)`（旧协议，已失效；`SigninScreen` 的签到按钮目前仍调它，**不要把它当作可用的签到路径**）。
+> **结论（2026-12-21，用户完成完整鉴权后实测）**：iClass 扫码签到**必须企业微信 OAuth code**（`getwecom` / `getSignSecretDataWithCode` 这条链路，服务端校验企微身份），普通 SSO 会话 + 原生二维码直接 POST **走不通**。→ **「App 内识别二维码 + 直接提交」方案否决，Phase 1 不再做**。
+> 此前（2026-12-21 00:40 前后）本文档曾依据旧抓包/探测推断「不依赖企微、大概率可行」，该评估**作废**（错误原因见下方「更正」）。
+> 保留价值：协议记录与只读接口仍有效；只读「考勤查询」（§4.3）不受影响。
+
+- **协议现状（2026-12 实测）**：老师端二维码格式已变为 `http://iclass.buaa.edu.cn:8081/app/course/stu_scan_sign.action?courseSchedId=<id>&timestamp=<ms>`（**没有 `signId`**，8081 端口、无 `/eschool`）。旧文档（交接包/逆向报告）的 `signId` 形态已过时。
+  - 未认证探测：8081 该 URL → `{"STATUS":"1","ERRCODE":"100","ERRMSG":"!appMsg.qxktSign!"}`；8346 `/eschool/app/course/stu_scan_sign.action?courseSchedId=...&timestamp=...&id=1` → `{"STATUS":"1","ERRCODE":"100","ERRMSG":"用户不存在!"}`（8346 路径接受 `courseSchedId+timestamp` 并校验 `id`）。
+  - 8347 App 接口「今日课程」：`GET /app/course/get_stu_course_sched.action?id=<uid>&dateStr=<yyyyMMdd>`（header `sessionId`）→ 字段 `id`（= `courseSchedId`）、`courseId`、`courseName`、`teacherName`、`classBeginTime`、`classEndTime`、`signStatus`（0 未签/1 已签）。`LocalSigninApi.getTodayClasses()` 已按此实现且失败可见（`b9ec7c0`）——**只读、仍可用**。
+- **现有代码（清理状态见 §6 P2）**：
+  - `shared/.../api/local/LocalSigninApi.kt`：`getTodayClasses()`（真实可用）、旧 `performSignin(courseId)`（旧协议，已失效；`SigninScreen` 的签到按钮与首页待办「签到」仍调它，**必失败，不要当作可用路径**）。
   - `shared/src/commonMain/.../api/feature/SigninApi.kt` + DTO `model/dto/Signin.kt`（含考勤 DTO）。
-  - Phase 0 真实集成测试：`shared/src/jvmTest/kotlin/cn/edu/ubaa/api/LocalQrSigninRealIntegrationTest.kt`（gated：需 `local.properties` 里 `testuser`/`testpasswd`；环境变量 `UBAA_REAL_SIGNIN_TEST=true`、二维码文本/文件 `UBAA_REAL_QR_TEXT` 或 `UBAA_REAL_QR_FILE`；`buildSubmitUrl` 已支持 `signId` 或 `courseSchedId+timestamp`，拼 `https://iclass.buaa.edu.cn:8346/eschool/` 前缀 + `&id=<userId>`；单次 POST 不重试；日志会打码 `signId`/`timestamp`）。Phase 0 目前 **未跑过**：`local.properties` 没有凭据，且需要一张**未过期的真实教室二维码**。
-- **Phase 1 待做**（按优先级）：
-  1. `local.properties` 加 `testuser=`/`testpasswd=`，下次课上让用户拍/发一张老师现场二维码，跑 Phase 0 真实提交（只读探针 + 提交各一次；先确认 `get_my_course_sign_detail` 正常）。
-  2. 若 `courseSchedId+timestamp` 直接 POST 也需签名/参数（参考：上游新协议提到 `taskid`/`nonce`/`signature`、`get_sign_secret.action`、`sessionId` 头；开源项目 `slvf/BUAA-iClassSignIn` 等直接用 `courseSchedId+timestamp` 的 8081 URL）→ 依据实测结果决定实现路径。
-  3. UI：解析二维码文本/图片（`QrCode` 图标已有）→ 确认上课信息（课程名/时间，来自 `getTodayClasses` 的 `courseSchedId` 匹配）→ 单次提交、不重试、失败可见；入口可放主页待办「扫码签到」、`SigninScreen`、或 `ATTENDANCE` 页。
-  4. 同步把旧 `performSignin` 从首页待办/`SigninScreen` 移除或替换为新流程。
-- **「二维码识别能否代替微信环境」可行性评估（2026-12-21）**：
-  - 二维码识别本身：**可行且已验证**——老师二维码就是一段纯 URL 文本；用 OpenCV 从用户拍的 12-18 教室照片解出 `…:8081/app/course/stu_scan_sign.action?courseSchedId=2547463&timestamp=…`。网页版扫码页也是浏览器 ZXing（`codeReader`），**不是企微原生扫码**；App 内用 CameraX+ZXing/ML Kit 或选图解码即可，与微信无关。
-  - 「必须企业微信环境」的说法只针对官方 H5 的**部分入口/JS 方法**（`getwecom`、`getSignSecretDataWithCode`、`weixinConfig` 等在非企微环境是 `[native code]`/需 JS 桥），**不是签到提交接口本身**。证据：交接包 §5 第 8 条——在普通桌面浏览器（非企微）对 `#/ScanQRCodeView` 调 `gotoSignWithUrl`（用占位 `signId`）时请求确实发出并拿到响应（空体）→ 提交链路未被企微拦截，只是码是假的；网页提交就是「取二维码原文 → POST 同路径 + `id=<本人uid>`、空 body」。
-  - 8346 实测：`POST /eschool/app/course/stu_scan_sign.action?courseSchedId=…&timestamp=…&id=1` → `{"STATUS":"1","ERRCODE":"100","ERRMSG":"用户不存在!"}` → 新格式被接受、`id` 被校验且返回结构化错误；换成本人 id + 有效码，业务上应走到校验码。
-  - 旁证：上游 UBAA 新实现（Rust Core/CLI，非微信客户端）也能直接签到——新增 `get_sign_secret.action` + HMAC 签名（`taskid`/`nonce`/`signature`）+ `sessionId` 头；若学校升级到签名协议，可作 Plan B 参考（见 §4.4 待做 2）。
-  - **结论**：二维码识别可行；「绕过 H5 + 原生识别 + 直接 POST」在证据上**不依赖微信/企微**、大概率可行，但**尚未用真码真账号跑通**（Phase 0 未跑，缺凭据 + 实时二维码）。在拿到 `STATUS=0` 前不能打包票。若 Phase 0 失败按响应分支：`用户未登录`/302 → 换 App 会话通道（8347 `sessionId` 头 / 8081）；空体/`ERRCODE` → 先换实时码（可能过期），再考虑 Plan B 签名；`!appMsg.qxktSign!` → 8081 需要 App token。仅影响「学生端扫码提交」；老师端生成二维码仍走老师自己的微信/企微。若将来服务端新增硬性企微校验，则只能退回 WebView + 企微 UA（目前无证据）。
+  - `shared/src/jvmTest/.../LocalQrSigninRealIntegrationTest.kt`：Phase 0 直提验证（gated）。**其假设（原生直提可行）已被 2026-12-21 实测否决**，保留作历史参考，不要当作待执行计划。
+- **更正：为什么之前推断错了（供后来者避免重犯）**
+  1. 「普通浏览器里 `gotoSignWithUrl` 能发出请求并拿到响应」只证明请求能到达服务端；当时用的是占位 `signId=000000`，失败本就在预期内，**不能证明服务端会接受真实鉴权**。
+  2. 「8346 `id=1` 返回『用户不存在!』」只证明它校验 `id`；**不代表完整鉴权通过**。
+  3. 上游新协议（`get_sign_secret.action` + HMAC `taskid`/`nonce`/`signature`）看似纯客户端可做，但「拿签名材料」环节**可能同样要企业微信 OAuth code**（`getwecom`/`getSignSecretDataWithCode` 即该链路），且那是另一版协议，不能外推。
+  4. 决定性证据只有「**完整鉴权 + 实时真码提交**」的实测——用户做了，结论是不行。
+- **产品侧现状与可行范围**：
+  - 能做的：只读**考勤查询**（学期→课程→每次课明细，§4.3）；今日课程状态展示（`getTodayClasses`）。
+  - 不能做的：在 UBAA 内完成签到提交（任何形式都绕不开企业微信 OAuth code；独立 App 无法合法取得企微内置浏览器 OAuth 回调里的 code，它绑定用户企微身份且短时效一次性）。
+  - 可做（待产品决定，见 §6 P2）：把首页待办「签到」按钮与「课程签到」页改成「**去企业微信签到**」引导（打开企业微信 / 复制 iClass 链接），并清掉旧的可误认为能签到的入口与旧 `performSignin`。
+- **历史档案（旧协议，仅供考古）**：交接包 `C:\Users\LX\Desktop\UBAA-扫码签到-交接包.md`、`ICLASS_逆向报告.md`（11 月 `signId` 时代抓包）；`D:\deepseek\ubaa-capture\`（cgyy 抓包，勿提交）。
 
 ### 4.5 NFC 校园卡读取器（只读）与本地签到
 
@@ -254,8 +257,8 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 - `CardApi.getRechargePayWays` / `LocalCardApi.fetchPayWays/knownMobilePayWays` 已无 UI 调用（保留 API；如果确认不再需要可清理）。
 - `SportPayDialog`（航财通·校园付扫码兜底）文案/样式未与统一弹窗对齐（它是另一条支付通道，暂保留）。
 - 校园网充值区底部「退出登录」位置偏低（易误触）；Card 错误条已统一为 `InlineNotice`。
-- 扫码签到完成前，`SigninScreen`（课程签到）与首页待办的旧签到按钮仍可见但不可用。
-- 上游文档提到的签到新协议（`taskid`/`nonce`/`signature`、`get_sign_secret.action`）未验证，Phase 0 实测后再决定。
+- **签到入口清理（待做，2026-12-21 用户实测确认原生化不可行后）**：`SigninScreen`（课程签到，实际无菜单入口）与首页待办「签到」按钮仍调旧 `performSignin`，点击必失败；`getTodayClasses` 的今日课程展示仍可用。建议二选一：① 把首页待办该按钮 / 签到页改成「去企业微信签到」引导（打开企业微信 package `com.tencent.wework`，或复制 iClass 链接让用户企微里打开/扫码）；② 直接移除待办签到按钮与旧 `performSignin`（共享 API + local 后端 + Phase 0 直提测试 `LocalQrSigninRealIntegrationTest` 一并清理）。**待用户决定后再动手**。
+- 旧「今日课程」待办仍需 `SigninApi.getTodayClasses()`（只读、可用）；`SigninApi.performSignin` 已无可用场景，保留仅为兼容旧入口，清理时一起删。
 
 ### 合规边界（不要越过）
 - 不伪造 `signId`/二维码、不代签、不写脚本模拟他人签到；只做本人现场扫码 + 只读查询。
@@ -301,7 +304,8 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 
 | 日期 | 摘要 | 相关提交 |
 |---|---|---|
-| 2026-12-21 | 补「二维码识别能否代替微信/企微环境」可行性评估（§4.4）：识别已验证；直接 POST 不依赖企微有证据但需 Phase 0 真码验证 | 本次文档提交 |
+| 2026-12-21 | **扫码签到结论更新**：用户完成完整鉴权后实测 → 必须企业微信 OAuth code，原生「识别二维码+直提」不可行；§3/§4.4/§6 已更正（此前可行性评估作废，并写明误判原因）；签到入口清理方案列 P2 待用户决定 | 本次文档提交 |
+| 2026-12-21 | 补「二维码识别能否代替微信/企微环境」可行性评估（§4.4）：识别已验证；直接 POST 不依赖企微有证据但需 Phase 0 真码验证（**已被下一条实测推翻**） | 本次文档提交 |
 | 2026-12-21 | 交接文档拆分维护范围：§1–§9 由 AI 维护；新增 §10「用户自维护区」由用户手写（AI 不修改该节） | 本次文档提交 |
 | 2026-12-20 | 统一六处支付入口 UI（共享 `PayChannelDialog`/`PayLoginRequiredDialog`/`PayNoticeBar`、校园卡/电费改「点支付→弹窗选渠道」、修取消残留提示条、校车按钮文案）；真机 22:43 安装待走查；本文档创建 | `598307e`、本文档提交 |
 | 2026-12-19 | 修复收银台残留旧 `connect.sid` 导致跳登录页（`buildCcpayWebViewDomainCookies`），真机验证支付成功；干净正式包 14:13 安装；CI 绿 | `a21b403`、`f44aa02` |
