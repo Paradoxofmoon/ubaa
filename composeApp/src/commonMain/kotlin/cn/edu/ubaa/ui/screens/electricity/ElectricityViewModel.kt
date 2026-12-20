@@ -41,17 +41,14 @@ data class ElectricityUiState(
     // ---- cc-pay 收银台支付(复用校园卡隐藏WebView自动唤起) ----
     val pendingCashierUrl: String? = null,
     val pendingChannel: String? = null,
-    val payWays: List<ElectricityPayWay> = emptyList(),
-    val isLoadingPayWays: Boolean = false,
+    // 收银台地址已就绪、等待用户在弹窗里选支付方式（微信/支付宝）时：暂不渲染 WebView
+    val payChannelPending: Boolean = false,
     // ---- 公共 ----
     val error: String? = null,
 ) {
   val hasPendingOrder: Boolean
     get() = meterInfo?.payUrl != null
 }
-
-/** 电费可选的移动端支付渠道(与校园卡一致)。 */
-data class ElectricityPayWay(val id: String, val text: String, val channel: String)
 
 /**
  * 电费后端抽象：把 HTTP 客户端包一层，仅为了在测试里替换查询（loadMeterTree/queryMeter）与支付调用； 生产实现 [ElectricityApiBackend]
@@ -88,6 +85,8 @@ private class ElectricityApiBackend(private val api: ElectricityApi) : Electrici
 class ElectricityViewModel
 internal constructor(
     private val api: ElectricityBackend,
+    /** cc-pay 会话预热（生产 = ensureCcpaySession；测试注入空实现，避免发真实请求）。 */
+    private val ensurePaySession: suspend () -> Unit = { ensureCcpaySession() },
 ) : ViewModel() {
   /** 生产入口：直连 shsd.buaa.edu.cn。 */
   constructor() : this(ElectricityApiBackend(ElectricityApi()))
@@ -103,7 +102,6 @@ internal constructor(
   init {
     _state.value = _state.value.copy(meterHistory = MeterNumberStore.getAll())
     loadMeterTree()
-    loadPayWays()
   }
 
   fun clearError() {
@@ -238,6 +236,7 @@ internal constructor(
             payUrl = null,
             pendingCashierUrl = null,
             pendingChannel = null,
+            payChannelPending = false,
             power = "",
             computedPower = null,
             computedMoney = null,
@@ -313,8 +312,11 @@ internal constructor(
         )
   }
 
-  /** 确认支付：先建 cc-pay 会话，再创建订单，解析收银台地址交给隐藏 WebView 自动唤起。 */
-  fun submitPay(payWay: ElectricityPayWay? = null) {
+  /**
+   * 确认支付：先建 cc-pay 会话，再创建订单（渠道无关），解析收银台地址后进入「选择支付方式」弹窗； 用户在弹窗里选完微信/支付宝才渲染隐藏收银台 WebView
+   * 自动唤起——与校园网/校车/场馆流程一致。
+   */
+  fun submitPay() {
     val s = _state.value
     val info = s.meterInfo ?: return
     val writePower = s.computedPower ?: s.power.toIntOrNull()
@@ -324,35 +326,39 @@ internal constructor(
     }
 
     _state.value =
-        s.copy(isSubmitting = true, error = null, pendingCashierUrl = null, pendingChannel = null)
+        s.copy(
+            isSubmitting = true,
+            error = null,
+            pendingCashierUrl = null,
+            pendingChannel = null,
+            payChannelPending = false,
+        )
     viewModelScope.launch {
       runCatching {
             // 1. 建立 cc-pay 会话(复用校园卡同一套 CAS SSO)，避免跳出去重新登录
-            ensureCcpaySession()
+            ensurePaySession()
             // 2. 下单，拿到原始 payUrl(pass.cc-pay.cn/login?backUrl=...cashier?id=xxx)
             when (val result = api.submitPay(info.id, writePower)) {
               is ElectricityPayResult.Success -> {
                 // 3. 解析真正的收银台地址
                 val cashierUrl = extractCashierUrl(result.payUrl) ?: result.payUrl
-                platformLog(
-                    "ELECPAY",
-                    "submitPay raw=${result.payUrl} resolved=$cashierUrl channel=${payWay?.channel ?: "wx"}",
-                )
+                platformLog("ELECPAY", "submitPay raw=${result.payUrl} resolved=$cashierUrl")
                 DebugFileSink.write(
                     "elec_pay_url.txt",
-                    "raw=${result.payUrl}\nresolved=$cashierUrl\nchannel=${payWay?.channel ?: "wx"}",
+                    "raw=${result.payUrl}\nresolved=$cashierUrl",
                 )
-                cashierUrl to (payWay?.channel ?: "wx")
+                cashierUrl
               }
               is ElectricityPayResult.Failure -> throw ElectricityException(result.message)
             }
           }
-          .onSuccess { (cashierUrl, channel) ->
+          .onSuccess { cashierUrl ->
             _state.value =
                 _state.value.copy(
                     isSubmitting = false,
                     pendingCashierUrl = cashierUrl,
-                    pendingChannel = channel,
+                    pendingChannel = null,
+                    payChannelPending = cashierUrl.isNotBlank(),
                     error = if (cashierUrl.isBlank()) "未获取到收银台地址" else null,
                 )
           }
@@ -363,28 +369,34 @@ internal constructor(
     }
   }
 
-  /** 加载电费可选的移动支付渠道(与校园卡一致的微信/支付宝)。 */
-  fun loadPayWays() {
-    if (_state.value.isLoadingPayWays) return
-    _state.value = _state.value.copy(isLoadingPayWays = true)
+  /** 用户在弹窗里选定支付渠道（wx / ali）：记下渠道并结束「待选」态，隐藏收银台 WebView 随即拉起支付。 */
+  fun choosePayChannel(channel: String) {
+    val current = _state.value
+    if (current.pendingCashierUrl.isNullOrBlank()) return
     _state.value =
-        _state.value.copy(
-            isLoadingPayWays = false,
-            payWays =
-                listOf(
-                    ElectricityPayWay("wx", "微信支付", "wx"),
-                    ElectricityPayWay("ali", "支付宝", "ali"),
-                ),
+        current.copy(
+            pendingChannel = if (channel == "ali") "ali" else "wx",
+            payChannelPending = false,
         )
+  }
+
+  /** 取消本轮支付（弹窗点取消/点外部）：放弃收银台；未完成订单仍保留在「未完成订单」里可继续支付。 */
+  fun dismissPayChannel() {
+    clearPendingPay()
   }
 
   /** 清理隐藏 WebView 支付状态(支付已处理完成)。 */
   fun clearPendingPay() {
-    _state.value = _state.value.copy(pendingCashierUrl = null, pendingChannel = null)
+    _state.value =
+        _state.value.copy(
+            pendingCashierUrl = null,
+            pendingChannel = null,
+            payChannelPending = false,
+        )
   }
 
-  /** 继续支付未完成订单。 */
-  fun continuePendingPay(payWay: ElectricityPayWay? = null) {
+  /** 继续支付未完成订单：解析收银台地址后进入「选择支付方式」弹窗，选完渠道才拉起收银台。 */
+  fun continuePendingPay() {
     val url = _state.value.meterInfo?.payUrl
     if (url == null) return
     _state.value =
@@ -393,20 +405,15 @@ internal constructor(
             error = null,
             pendingCashierUrl = null,
             pendingChannel = null,
+            payChannelPending = false,
         )
     viewModelScope.launch {
       runCatching {
             // 建立 cc-pay 会话 + 解析收银台地址
-            ensureCcpaySession()
+            ensurePaySession()
             val cashierUrl = extractCashierUrl(url) ?: url
-            platformLog(
-                "ELECPAY",
-                "continuePay raw=$url resolved=$cashierUrl channel=${payWay?.channel ?: "wx"}",
-            )
-            DebugFileSink.write(
-                "elec_pay_url.txt",
-                "raw=$url\nresolved=$cashierUrl\nchannel=${payWay?.channel ?: "wx"}",
-            )
+            platformLog("ELECPAY", "continuePay raw=$url resolved=$cashierUrl")
+            DebugFileSink.write("elec_pay_url.txt", "raw=$url\nresolved=$cashierUrl")
             cashierUrl
           }
           .onSuccess { cashierUrl ->
@@ -414,7 +421,8 @@ internal constructor(
                 _state.value.copy(
                     isSubmitting = false,
                     pendingCashierUrl = cashierUrl,
-                    pendingChannel = payWay?.channel ?: "wx",
+                    pendingChannel = null,
+                    payChannelPending = cashierUrl.isNotBlank(),
                     error = if (cashierUrl.isBlank()) "未获取到收银台地址" else null,
                 )
           }

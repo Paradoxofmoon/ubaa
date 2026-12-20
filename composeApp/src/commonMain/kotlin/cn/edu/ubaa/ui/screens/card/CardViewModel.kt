@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cn.edu.ubaa.api.balance.BalanceAlertStore
 import cn.edu.ubaa.api.feature.CardApi
-import cn.edu.ubaa.api.feature.CardPayWay
 import cn.edu.ubaa.ui.common.util.formatMoney
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,9 +19,9 @@ data class CardUiState(
     val error: String? = null,
     // ---- 充值状态 ----
     val amount: String = "",
-    val payWays: List<CardPayWay> = emptyList(),
-    val isLoadingPayWays: Boolean = false,
     val isRecharging: Boolean = false,
+    // 下单成功、等待用户在弹窗里选支付方式（微信/支付宝）时：收银台地址已就绪，但暂不渲染 WebView
+    val payChannelPending: Boolean = false,
     // 待用的真实收银台地址 + 用户选定的支付渠道(用于注入脚本自动点支付)
     val pendingCashierUrl: String? = null,
     val pendingChannel: String? = null,
@@ -53,7 +52,6 @@ class CardViewModel(
   /** 下拉刷新入口。 */
   fun refresh() {
     loadBalance()
-    loadPayWays()
   }
 
   /** 重置内部加载标记与 UI 状态，用于连接模式切换等场景。 */
@@ -97,32 +95,16 @@ class CardViewModel(
 
   // ===== 充值 =====
 
-  /** 加载充值可用的支付方式（移动端 App 直接支付方式）。 */
-  fun loadPayWays() {
-    if (_state.value.isLoadingPayWays) return
-    _state.value = _state.value.copy(isLoadingPayWays = true, error = null)
-    viewModelScope.launch {
-      cardApi
-          .getRechargePayWays()
-          .onSuccess { ways ->
-            _state.value = _state.value.copy(isLoadingPayWays = false, payWays = ways)
-          }
-          .onFailure { error ->
-            _state.value =
-                _state.value.copy(
-                    isLoadingPayWays = false,
-                    error = error.message ?: "加载支付方式失败",
-                )
-          }
-    }
-  }
-
   fun onAmountChange(value: String) {
     _state.value = _state.value.copy(amount = value)
   }
 
-  /** 发起充值：下单拿到收银台地址，交隐藏 WebView 加载真实收银台页并自动点支付唤起。 */
-  fun beginRecharge(payWayId: String) {
+  /**
+   * 发起充值：校验金额 → 下单拿收银台地址 → 进入「选择支付方式」弹窗。
+   *
+   * 订单创建与支付渠道无关（渠道在收银台页点选），因此先下单、再由用户在弹窗里选微信/支付宝， 选定后才渲染隐藏收银台 WebView 自动唤起——与校园网/校车/场馆的支付流程保持一致。
+   */
+  fun beginRecharge() {
     val amount = _state.value.amount
     if (amount.isBlank()) {
       _state.value = _state.value.copy(error = "请输入充值金额")
@@ -139,18 +121,19 @@ class CardViewModel(
             error = null,
             pendingCashierUrl = null,
             pendingChannel = null,
+            payChannelPending = false,
         )
     viewModelScope.launch {
       cardApi
-          .beginRecharge(amount, payWayId)
+          .beginRecharge(amount)
           .onSuccess { result ->
             val cashierUrl = result.cashierUrl?.takeIf { it.isNotBlank() }
             _state.value =
                 _state.value.copy(
                     isRecharging = false,
                     pendingCashierUrl = cashierUrl,
-                    pendingChannel = channelOf(payWayId),
-                    error = if (cashierUrl.isNullOrBlank()) "未获取到收银台地址" else null,
+                    payChannelPending = cashierUrl != null,
+                    error = if (cashierUrl == null) "未获取到收银台地址" else null,
                 )
           }
           .onFailure { error ->
@@ -160,19 +143,31 @@ class CardViewModel(
     }
   }
 
-  /** 支付已处理完成后清理。 */
-  fun clearPendingPay() {
-    _state.value = _state.value.copy(pendingCashierUrl = null, pendingChannel = null)
+  /** 用户在弹窗里选定支付渠道（wx / ali）：记下渠道并结束「待选」态，隐藏收银台 WebView 随即拉起支付。 */
+  fun choosePayChannel(channel: String) {
+    val current = _state.value
+    if (current.pendingCashierUrl.isNullOrBlank()) return
+    _state.value =
+        current.copy(
+            pendingChannel = if (channel == "ali") "ali" else "wx",
+            payChannelPending = false,
+        )
   }
 
-  /** 依据 payWayId 推断支付渠道（微信=5acada61..., 支付宝=5acada60..., 数字人民币=ecpay...）。 */
-  private fun channelOf(payWayId: String): String =
-      when {
-        payWayId.startsWith("5acada61") || payWayId.contains("wx") || payWayId.contains("weixin") ->
-            "wx"
-        payWayId.startsWith("5acada60") || payWayId.contains("ali") -> "ali"
-        else -> "wx"
-      }
+  /** 取消本轮支付（弹窗点取消/点外部）：放弃收银台，金额保留可重新发起。 */
+  fun dismissPayChannel() {
+    clearPendingPay()
+  }
+
+  /** 支付已处理完成后清理。 */
+  fun clearPendingPay() {
+    _state.value =
+        _state.value.copy(
+            pendingCashierUrl = null,
+            pendingChannel = null,
+            payChannelPending = false,
+        )
+  }
 
   /** 清空错误提示。 */
   fun clearError() {

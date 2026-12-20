@@ -1,6 +1,5 @@
 package cn.edu.ubaa.ui.screens.electricity
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,7 +9,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.network.DebugFileSink
@@ -21,10 +19,11 @@ import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.LoadingBlock
 import cn.edu.ubaa.ui.common.components.NoticeKind
 import cn.edu.ubaa.ui.common.components.PageSection
-import cn.edu.ubaa.ui.common.components.PayLaunchState
+import cn.edu.ubaa.ui.common.components.PayChannelDialog
+import cn.edu.ubaa.ui.common.components.PayLoginRequiredDialog
+import cn.edu.ubaa.ui.common.components.PayNoticeBar
 import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.common.util.formatMoney
-import cn.edu.ubaa.ui.common.util.rememberPayOpener
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 
@@ -44,8 +43,10 @@ fun ElectricityScreen(
     onHistoryRemove: (String) -> Unit,
     onQueryMeter: () -> Unit,
     onPowerChange: (String) -> Unit,
-    onSubmitPay: (ElectricityPayWay) -> Unit,
-    onContinuePendingPay: (ElectricityPayWay) -> Unit,
+    onSubmitPay: () -> Unit,
+    onContinuePendingPay: () -> Unit,
+    onChoosePayChannel: (String) -> Unit,
+    onDismissPayChannel: () -> Unit,
     onCancelPendingPay: () -> Unit,
     onClearPendingPay: () -> Unit,
     onRetryTree: () -> Unit,
@@ -55,12 +56,15 @@ fun ElectricityScreen(
 
   val cashierUrl = uiState.pendingCashierUrl
   val channel = uiState.pendingChannel
-  val pay = rememberPayLaunch(cashierUrl, channel)
+  // 真正「准备拉起」：收银台就绪且用户已选完渠道。弹窗待选期间不 start，避免残留「正在拉起…」提示。
+  val payReady = cashierUrl != null && !uiState.payChannelPending
+  val pay = rememberPayLaunch(if (payReady) cashierUrl else null, channel)
+  // 新一轮下单/继续支付进入「选支付方式」时清掉上一轮残留的支付提示（已唤起/失败）
+  LaunchedEffect(uiState.payChannelPending) { if (uiState.payChannelPending) pay.reset() }
   val payLog = remember { StringBuilder() }
-  val openPayScheme = rememberPayOpener()
 
   // 隐藏 WebView 负责加载收银台并自动点支付渠道；技术细节只落文件与日志，不再糊到用户界面上。
-  if (cashierUrl != null) {
+  if (payReady) {
     SchemeTriggerWebView(
         cashierUrl = cashierUrl,
         channel = channel ?: "wx",
@@ -79,6 +83,26 @@ fun ElectricityScreen(
         onTimeout = pay::onTimeout,
     )
   }
+
+  // 支付方式弹窗：下单/继续支付解析出收银台后 → 选微信/支付宝 → 才拉起收银台（与校园网/校车/场馆一致）
+  if (uiState.payChannelPending && cashierUrl != null) {
+    PayChannelDialog(
+        onChooseWx = { onChoosePayChannel("wx") },
+        onChooseAli = { onChoosePayChannel("ali") },
+        onDismiss = {
+          pay.reset()
+          onDismissPayChannel()
+        },
+    )
+  }
+  // 校园支付登录态失效（SSO 会话不可用）→ 统一弹窗引导改走微信小程序
+  PayLoginRequiredDialog(
+      pay = pay,
+      onDismiss = {
+        pay.reset()
+        onClearPendingPay()
+      },
+  )
 
   Column(modifier = modifier.fillMaxSize()) {
     TabRow(selectedTabIndex = selectedTab) {
@@ -117,60 +141,10 @@ fun ElectricityScreen(
       }
     }
 
-    PayStatusTray(
-        pay = pay,
-        onDismiss = {
-          pay.reset()
-          onClearPendingPay()
-        },
-    )
-  }
-
-  // 校园支付登录态失效（学校统一身份认证故障）→ 引导改走微信小程序完成缴费
-  if (pay.loginRequired) {
-    AlertDialog(
-        onDismissRequest = { pay.dismissLoginRequired() },
-        title = { Text("校园支付需要重新登录") },
-        text = {
-          Text("学校统一身份认证（SSO）当前无法完成登录，App 内暂时无法唤起微信支付。\n\n" + "可改用微信「北京航空航天大学」小程序完成电费缴纳，或稍后在本页重试。")
-        },
-        confirmButton = {
-          TextButton(
-              onClick = {
-                pay.dismissLoginRequired()
-                openPayScheme("weixin://dl/business/?appid=$BUAA_MINI_PROGRAM_APPID")
-              }
-          ) {
-            Text("打开微信小程序")
-          }
-        },
-        dismissButton = { TextButton(onClick = { pay.dismissLoginRequired() }) { Text("稍后重试") } },
-    )
+    // 支付唤起状态：统一底部提示条（正在拉起 / 已唤起可「再试一次」 / 未成功）
+    PayNoticeBar(pay = pay, onDismiss = onClearPendingPay)
   }
 }
-
-/**
- * 底部支付状态条：把「正在拉起微信 / 已唤起 / 未成功」做成一条明确的进度反馈。
- *
- * 「已唤起」阶段给的是重放同一笔订单 scheme 的「没反应？再试一次」——微信 WAP 支付首次唤起 可能只打开微信不进支付页，重试必须复用同一笔订单，不能重新下单。
- */
-@Composable
-private fun PayStatusTray(pay: PayLaunchState, onDismiss: () -> Unit) {
-  val notice = pay.notice() ?: return
-  Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-      InlineNotice(
-          kind = notice.kind,
-          text = notice.text,
-          actionLabel = notice.actionLabel,
-          onAction = { if (pay.canRetry) pay.retry() else onDismiss() },
-      )
-    }
-  }
-}
-
-/** 微信「北京航空航天大学」小程序 AppID（电费缴费等服务的官方入口）。 */
-private const val BUAA_MINI_PROGRAM_APPID = "wxf68a40a9f57c8f3f"
 
 // ===== 查询 tab =====
 
@@ -308,11 +282,10 @@ private fun PayPanel(
     onHistoryRemove: (String) -> Unit,
     onQueryMeter: () -> Unit,
     onPowerChange: (String) -> Unit,
-    onSubmitPay: (ElectricityPayWay) -> Unit,
-    onContinuePendingPay: (ElectricityPayWay) -> Unit,
+    onSubmitPay: () -> Unit,
+    onContinuePendingPay: () -> Unit,
     onCancelPendingPay: () -> Unit,
 ) {
-  var selectedPayWay by remember { mutableStateOf<ElectricityPayWay?>(null) }
   Column(
       modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -389,20 +362,23 @@ private fun PayPanel(
             text = "这笔充值还没完成，可以先继续支付，或删掉重新下单。",
         )
         InfoRow(label = "流水号", value = info.serial.orEmpty().ifBlank { "—" })
-        PayWaySelector(
-            payWays = uiState.payWays,
-            selectedPayWay = selectedPayWay,
-            onSelect = { selectedPayWay = it },
-        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(
-              onClick = { selectedPayWay?.let(onContinuePendingPay) },
-              enabled = selectedPayWay != null && !uiState.isSubmitting,
-              modifier = Modifier.weight(1f),
+              onClick = onContinuePendingPay,
+              enabled = !uiState.isSubmitting,
+              modifier = Modifier.weight(1f).height(48.dp),
           ) {
-            Text("继续支付")
+            if (uiState.isSubmitting) {
+              CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else {
+              Text("继续支付")
+            }
           }
-          OutlinedButton(onClick = onCancelPendingPay, modifier = Modifier.weight(1f)) {
+          OutlinedButton(
+              onClick = onCancelPendingPay,
+              enabled = !uiState.isSubmitting,
+              modifier = Modifier.weight(1f).height(48.dp),
+          ) {
             Text("删除订单")
           }
         }
@@ -432,18 +408,9 @@ private fun PayPanel(
           )
         }
 
-        PayWaySelector(
-            payWays = uiState.payWays,
-            selectedPayWay = selectedPayWay,
-            onSelect = { selectedPayWay = it },
-        )
-
         Button(
-            onClick = { selectedPayWay?.let(onSubmitPay) },
-            enabled =
-                !uiState.isSubmitting &&
-                    (uiState.computedPower ?: 0) >= 1 &&
-                    selectedPayWay != null,
+            onClick = onSubmitPay,
+            enabled = !uiState.isSubmitting && (uiState.computedPower ?: 0) >= 1,
             modifier = Modifier.fillMaxWidth().height(48.dp),
         ) {
           if (uiState.isSubmitting) {
@@ -451,51 +418,6 @@ private fun PayPanel(
           } else {
             Text("确认支付")
           }
-        }
-      }
-    }
-  }
-}
-
-/** 支付渠道选择器，与校园卡一致(微信/支付宝)。 */
-@Composable
-private fun PayWaySelector(
-    payWays: List<ElectricityPayWay>,
-    selectedPayWay: ElectricityPayWay?,
-    onSelect: (ElectricityPayWay) -> Unit,
-) {
-  if (payWays.isEmpty()) return
-  Column(
-      modifier = Modifier.fillMaxWidth(),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Text(
-        "选择支付方式",
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    payWays.forEach { way ->
-      val selected = way.channel == selectedPayWay?.channel
-      Row(
-          modifier =
-              Modifier.fillMaxWidth()
-                  .clip(MaterialTheme.shapes.small)
-                  .background(
-                      if (selected) MaterialTheme.colorScheme.secondaryContainer
-                      else MaterialTheme.colorScheme.surfaceVariant
-                  )
-                  .clickable { onSelect(way) }
-                  .padding(horizontal = 16.dp, vertical = 14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Text(way.text, style = MaterialTheme.typography.bodyLarge)
-        if (selected) {
-          Icon(
-              LocalAppIcons.current.CheckCircle,
-              contentDescription = "已选择",
-              tint = MaterialTheme.colorScheme.primary,
-          )
         }
       }
     }

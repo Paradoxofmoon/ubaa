@@ -103,40 +103,6 @@ internal fun SportPayDialog(
 }
 
 @Composable
-internal fun SportPayChannelDialog(
-    onChooseWx: () -> Unit,
-    onChooseAli: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = { Text("选择支付方式") },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(
-              "订单已提交，请选择支付渠道：",
-              style = MaterialTheme.typography.bodyMedium,
-          )
-          OutlinedButton(
-              onClick = onChooseWx,
-              modifier = Modifier.fillMaxWidth().height(48.dp),
-          ) {
-            Text("微信支付")
-          }
-          OutlinedButton(
-              onClick = onChooseAli,
-              modifier = Modifier.fillMaxWidth().height(48.dp),
-          ) {
-            Text("支付宝支付")
-          }
-        }
-      },
-      confirmButton = {},
-      dismissButton = { TextButton(onClick = onDismiss) { Text("稍后支付") } },
-  )
-}
-
-@Composable
 internal fun SportSubmitBar(
     phone: String,
     onPhoneChange: (String) -> Unit,

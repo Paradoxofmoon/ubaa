@@ -49,6 +49,8 @@ data class CampusNetUiState(
     val pendingCashierUrl: String? = null,
     val pendingChannel: String = "wx",
     val payChannelPending: Boolean = false,
+    /** cc-pay 会话是否已预热完成（后台 ensureCcpaySession；就绪后才渲染收银台 WebView，与校车/场馆一致）。 */
+    val ccpayReady: Boolean = false,
     // ---- 通用 ----
     val error: String? = null,
     val notice: String? = null,
@@ -307,12 +309,17 @@ class CampusNetViewModel(
                         isSubmittingPay = false,
                         pendingCashierUrl = cashierUrl,
                         payChannelPending = cashierUrl != null,
+                        ccpayReady = false,
                         notice = if (cashierUrl != null) null else "充值已提交",
                         error = null,
                     )
                 if (cashierUrl != null) {
+                  // cc-pay 会话后台预热（不阻塞「选支付方式」弹窗）；就绪后若这笔收银台还在，才允许 WebView 拉起。
                   viewModelScope.launch {
                     runCatching { withTimeout(15_000) { ensureCcpaySession() } }
+                    if (_state.value.pendingCashierUrl == cashierUrl) {
+                      _state.value = _state.value.copy(ccpayReady = true)
+                    }
                   }
                 }
               }
@@ -348,6 +355,7 @@ class CampusNetViewModel(
             pendingCashierUrl = null,
             pendingChannel = "wx",
             payChannelPending = false,
+            ccpayReady = false,
             payCaptcha = "",
         )
     loadPayCaptcha()

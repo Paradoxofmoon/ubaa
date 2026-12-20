@@ -28,13 +28,12 @@ interface CardApiBackend {
   suspend fun getRechargePayWays(): Result<List<CardPayWay>> = Result.success(emptyList())
 
   /**
-   * 校园卡充值：创建订单并发起支付。
+   * 校园卡充值：创建订单（渠道无关，微信/支付宝在收银台页选择），返回收银台地址。
    *
    * @param amount 充值金额（元），需在账单项 minAmount~maxAmount 内。
-   * @param payWayId 支付方式 id（来自 [getRechargePayWays]）。
-   * @return 支付跳转地址（如 weixin:// 或 alipays://）。
+   * @return 收银台地址等结果；页面用隐藏 WebView 打开收银台并自动点选支付方式。
    */
-  suspend fun beginRecharge(amount: String, payWayId: String): Result<CardRechargeResult>
+  suspend fun beginRecharge(amount: String): Result<CardRechargeResult>
 }
 
 /** 校园一卡通 API 服务入口。 根据当前连接模式自动选择直连、WebVPN 或中继后端。 */
@@ -59,8 +58,8 @@ open class CardApi(
     return currentBackend().getRechargePayWays()
   }
 
-  /** 校园卡充值：创建订单并发起支付，返回支付跳转地址。 */
-  suspend fun beginRecharge(amount: String, payWayId: String): Result<CardRechargeResult> {
-    return currentBackend().beginRecharge(amount, payWayId)
+  /** 校园卡充值：创建订单，返回收银台地址（渠道无关，由收银台页选微信/支付宝）。 */
+  open suspend fun beginRecharge(amount: String): Result<CardRechargeResult> {
+    return currentBackend().beginRecharge(amount)
   }
 }

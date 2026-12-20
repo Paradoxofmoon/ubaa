@@ -600,7 +600,6 @@ private class FakeCardApiBackend : CardApiBackend {
 
   override suspend fun beginRecharge(
       amount: String,
-      payWayId: String,
   ): Result<cn.edu.ubaa.api.feature.CardRechargeResult> = error("unused")
 }
 

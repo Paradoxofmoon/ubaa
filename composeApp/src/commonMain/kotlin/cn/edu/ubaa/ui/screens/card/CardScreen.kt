@@ -1,7 +1,5 @@
 package cn.edu.ubaa.ui.screens.card
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,17 +11,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import cn.edu.ubaa.api.feature.CardPayWay
 import cn.edu.ubaa.api.network.platformLog
 import cn.edu.ubaa.ui.common.components.InlineNotice
+import cn.edu.ubaa.ui.common.components.NoticeKind
+import cn.edu.ubaa.ui.common.components.PayChannelDialog
+import cn.edu.ubaa.ui.common.components.PayLoginRequiredDialog
+import cn.edu.ubaa.ui.common.components.PayNoticeBar
 import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.common.util.formatMoney
-import cn.edu.ubaa.ui.common.util.rememberPayOpener
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
 
@@ -33,9 +32,10 @@ fun CardScreen(
     uiState: CardUiState,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
-    onLoadPayWays: () -> Unit,
     onAmountChange: (String) -> Unit,
-    onBeginRecharge: (String) -> Unit,
+    onBeginRecharge: () -> Unit,
+    onChoosePayChannel: (String) -> Unit,
+    onDismissPayChannel: () -> Unit,
     onClearPendingPay: () -> Unit,
     onThresholdInputChange: (String) -> Unit,
     onSaveThreshold: () -> Unit,
@@ -44,12 +44,15 @@ fun CardScreen(
 ) {
   val cashierUrl = uiState.pendingCashierUrl
   val channel = uiState.pendingChannel
+  // 真正「准备拉起」：下单成功且用户已选完渠道。弹窗待选期间不 start，避免残留「正在拉起…」提示。
+  val payReady = cashierUrl != null && !uiState.payChannelPending
   // 支付唤起状态统一收口：阶段、捕获到的 scheme、收银台落登录页、「再试一次」
-  val pay = rememberPayLaunch(cashierUrl, channel)
-  val openPayScheme = rememberPayOpener()
-  // 用户点"确认支付"后，用不可见 WebView 加载真实收银台页(cashier.cc-pay.cn)，
+  val pay = rememberPayLaunch(if (payReady) cashierUrl else null, channel)
+  // 新一轮下单进入「选支付方式」时清掉上一轮残留的支付提示（已唤起/失败）
+  LaunchedEffect(uiState.payChannelPending) { if (uiState.payChannelPending) pay.reset() }
+  // 用户选完支付方式后，用不可见 WebView 加载真实收银台页(cashier.cc-pay.cn)，
   // 并注入 JS 自动点击用户选定的支付方式(微信/支付宝)，由收银台页 JS 触发 scheme 唤起支付 App。
-  if (cashierUrl != null) {
+  if (payReady) {
     SchemeTriggerWebView(
         cashierUrl = cashierUrl,
         channel = channel ?: "wx",
@@ -68,34 +71,24 @@ fun CardScreen(
     )
   }
 
-  if (pay.loginRequired) {
-    AlertDialog(
-        onDismissRequest = { pay.dismissLoginRequired() },
-        title = { Text("校园支付需要重新登录") },
-        text = { Text("收银台跳到了校园支付登录页，App 内无法完成这次充值。\n\n" + "可先退出重进 App 触发自动登录，或改用微信小程序充值。") },
-        confirmButton = {
-          TextButton(
-              onClick = {
-                pay.dismissLoginRequired()
-                openPayScheme("weixin://dl/business/?appid=wxf68a40a9f57c8f3f")
-              }
-          ) {
-            Text("打开微信小程序")
-          }
-        },
-        dismissButton = {
-          TextButton(
-              onClick = {
-                pay.dismissLoginRequired()
-                pay.reset()
-                onClearPendingPay()
-              }
-          ) {
-            Text("关闭")
-          }
+  // 支付方式弹窗：下单成功 → 选微信/支付宝 → 才拉起收银台（与校园网/校车/场馆一致）
+  if (uiState.payChannelPending && cashierUrl != null) {
+    PayChannelDialog(
+        onChooseWx = { onChoosePayChannel("wx") },
+        onChooseAli = { onChoosePayChannel("ali") },
+        onDismiss = {
+          pay.reset()
+          onDismissPayChannel()
         },
     )
   }
+  PayLoginRequiredDialog(
+      pay = pay,
+      onDismiss = {
+        pay.reset()
+        onClearPendingPay()
+      },
+  )
 
   val pullRefreshState =
       rememberPullRefreshState(refreshing = uiState.isRefreshing, onRefresh = onRefresh)
@@ -141,24 +134,13 @@ fun CardScreen(
 
           if (uiState.error != null) {
             item {
-              Card(
-                  modifier = Modifier.fillMaxWidth(),
-                  colors =
-                      CardDefaults.cardColors(
-                          containerColor = MaterialTheme.colorScheme.errorContainer
-                      ),
-              ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Text(uiState.error, color = MaterialTheme.colorScheme.onErrorContainer)
-                  if (uiState.balance.isBlank()) {
-                    Button(onClick = onRetry) { Text("重试") }
-                  }
-                }
-              }
+              // 与其它页面统一的错误条：失败原因 + （余额都没拿到时）重试
+              InlineNotice(
+                  kind = NoticeKind.Error,
+                  text = uiState.error,
+                  actionLabel = if (uiState.balance.isBlank()) "重试" else null,
+                  onAction = if (uiState.balance.isBlank()) onRetry else null,
+              )
             }
           }
 
@@ -167,7 +149,6 @@ fun CardScreen(
           item {
             RechargeSection(
                 uiState = uiState,
-                onLoadPayWays = onLoadPayWays,
                 onAmountChange = onAmountChange,
                 onBeginRecharge = onBeginRecharge,
             )
@@ -175,7 +156,8 @@ fun CardScreen(
         }
       }
 
-      item { Spacer(modifier = Modifier.height(16.dp)) }
+      // 底部给悬浮支付提示条留出空间，避免最后一块内容被遮住
+      item { Spacer(modifier = Modifier.height(if (pay.notice() != null) 96.dp else 16.dp)) }
     }
 
     PullRefreshIndicator(
@@ -184,46 +166,21 @@ fun CardScreen(
         modifier = Modifier.align(Alignment.TopCenter),
     )
 
-    // 支付唤起状态：只给用户三态反馈，技术细节走日志（见 PayLaunchFeedback）
-    pay.notice()?.let { notice ->
-      Box(
-          modifier =
-              Modifier.align(Alignment.TopCenter)
-                  .fillMaxWidth()
-                  .padding(
-                      top = if (uiState.isRefreshing) 64.dp else 16.dp,
-                      start = 12.dp,
-                      end = 12.dp,
-                  )
-      ) {
-        InlineNotice(
-            kind = notice.kind,
-            text = notice.text,
-            actionLabel = notice.actionLabel,
-            onAction = {
-              if (pay.canRetry) {
-                pay.retry()
-              } else {
-                pay.reset()
-                onClearPendingPay()
-              }
-            },
-        )
-      }
-    }
+    // 支付唤起状态：统一底部悬浮提示条（正在拉起 / 已唤起可「再试一次」 / 未成功）
+    PayNoticeBar(
+        pay = pay,
+        onDismiss = onClearPendingPay,
+        modifier = Modifier.align(Alignment.BottomCenter),
+    )
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RechargeSection(
     uiState: CardUiState,
-    onLoadPayWays: () -> Unit,
     onAmountChange: (String) -> Unit,
-    onBeginRecharge: (String) -> Unit,
+    onBeginRecharge: () -> Unit,
 ) {
-  var selectedPayWay by remember { mutableStateOf<String?>(null) }
-
   Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -256,82 +213,15 @@ private fun RechargeSection(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
 
-      // 支付方式
-      if (uiState.isLoadingPayWays) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-          Text("加载支付方式...", style = MaterialTheme.typography.bodySmall)
-        }
-      } else if (uiState.payWays.isEmpty()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Text("选择支付方式", style = MaterialTheme.typography.bodySmall)
-          TextButton(onClick = onLoadPayWays) { Text("加载") }
-        }
-      } else {
-        Text("选择支付方式", style = MaterialTheme.typography.titleSmall)
-        FlowRowForPayWays(
-            payWays = uiState.payWays,
-            selectedPayWay = selectedPayWay,
-            onSelect = { selectedPayWay = it },
-        )
-      }
-
       Button(
-          onClick = {
-            val way = selectedPayWay ?: return@Button
-            onBeginRecharge(way)
-          },
-          enabled = uiState.amount.isNotBlank() && selectedPayWay != null && !uiState.isRecharging,
+          onClick = onBeginRecharge,
+          enabled = uiState.amount.isNotBlank() && !uiState.isRecharging,
           modifier = Modifier.fillMaxWidth().height(48.dp),
       ) {
         if (uiState.isRecharging) {
           CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
         } else {
-          Text("确认充值")
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun FlowRowForPayWays(
-    payWays: List<CardPayWay>,
-    selectedPayWay: String?,
-    onSelect: (String) -> Unit,
-) {
-  Column(
-      modifier = Modifier.fillMaxWidth(),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    payWays.forEach { way ->
-      val selected = way.id == selectedPayWay
-      Row(
-          modifier =
-              Modifier.fillMaxWidth()
-                  .clip(MaterialTheme.shapes.small)
-                  .background(
-                      if (selected) MaterialTheme.colorScheme.secondaryContainer
-                      else MaterialTheme.colorScheme.surfaceVariant
-                  )
-                  .clickable { onSelect(way.id) }
-                  .padding(horizontal = 16.dp, vertical = 14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Text(way.text.ifBlank { way.name }, style = MaterialTheme.typography.bodyLarge)
-        if (selected) {
-          Icon(
-              LocalAppIcons.current.CheckCircle,
-              contentDescription = "已选择",
-              tint = MaterialTheme.colorScheme.primary,
-          )
+          Text("立即充值")
         }
       }
     }

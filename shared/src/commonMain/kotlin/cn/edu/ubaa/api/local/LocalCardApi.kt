@@ -95,10 +95,7 @@ internal class LocalCardApiBackend : CardApiBackend {
     }
   }
 
-  override suspend fun beginRecharge(
-      amount: String,
-      payWayId: String,
-  ): Result<CardRechargeResult> {
+  override suspend fun beginRecharge(amount: String): Result<CardRechargeResult> {
     val studentId = requireStudentId() ?: return Result.failure(localUnauthenticatedApiException())
     return try {
       ensureCcpaySession()

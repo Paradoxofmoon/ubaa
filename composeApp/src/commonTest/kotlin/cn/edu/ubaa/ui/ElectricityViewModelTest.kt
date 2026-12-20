@@ -125,12 +125,100 @@ class ElectricityViewModelTest {
     assertNotNull(state.meterInfo)
   }
 
+  @Test
+  fun `submit pay enters channel pending and launches after choosing channel`() = runTest {
+    setMainDispatcher(testScheduler)
+    val backend = ScriptedElectricityBackend()
+    backend.payResult =
+        ElectricityPayResult.Success(
+            "https://pass.cc-pay.cn/login?backUrl=https%3A%2F%2Fcashier.cc-pay.cn%2Fcashier%3Fid%3Dtx-1"
+        )
+    backend.meterInfoScript += 0L to Result.success(meterInfo("20250001"))
+    val viewModel = ElectricityViewModel(backend) {}
+    advanceUntilIdle()
+
+    viewModel.onMeterNumberChange("20250001")
+    viewModel.queryMeter()
+    advanceUntilIdle()
+    viewModel.onPowerChange("10")
+    assertEquals(10, viewModel.state.value.computedPower)
+
+    viewModel.submitPay()
+    advanceUntilIdle()
+
+    var state = viewModel.state.value
+    assertEquals("https://cashier.cc-pay.cn/cashier?id=tx-1", state.pendingCashierUrl)
+    assertTrue(state.payChannelPending, "下单后应停在「选择支付方式」弹窗，选完渠道才拉起收银台")
+    assertNull(state.pendingChannel)
+
+    viewModel.choosePayChannel("ali")
+    state = viewModel.state.value
+    assertEquals("ali", state.pendingChannel)
+    assertFalse(state.payChannelPending)
+    assertEquals("https://cashier.cc-pay.cn/cashier?id=tx-1", state.pendingCashierUrl)
+
+    // 取消本轮支付：收银台清空、渠道清空，订单已创建的事实不伪造
+    viewModel.dismissPayChannel()
+    state = viewModel.state.value
+    assertNull(state.pendingCashierUrl)
+    assertNull(state.pendingChannel)
+    assertFalse(state.payChannelPending)
+  }
+
+  @Test
+  fun `pending order continue pay goes through the same channel dialog`() = runTest {
+    setMainDispatcher(testScheduler)
+    val backend = ScriptedElectricityBackend()
+    backend.meterInfoScript +=
+        0L to
+            Result.success(
+                meterInfo(
+                    "20250001",
+                    payUrl =
+                        "https://pass.cc-pay.cn/login?backUrl=https%3A%2F%2Fcashier.cc-pay.cn%2Fcashier%3Fid%3Dtx-2",
+                )
+            )
+    val viewModel = ElectricityViewModel(backend) {}
+    advanceUntilIdle()
+    viewModel.onMeterNumberChange("20250001")
+    viewModel.queryMeter()
+    advanceUntilIdle()
+    assertTrue(viewModel.state.value.hasPendingOrder)
+
+    viewModel.continuePendingPay()
+    advanceUntilIdle()
+
+    var state = viewModel.state.value
+    assertEquals("https://cashier.cc-pay.cn/cashier?id=tx-2", state.pendingCashierUrl)
+    assertTrue(state.payChannelPending)
+    assertNull(state.pendingChannel)
+
+    viewModel.choosePayChannel("wx")
+    state = viewModel.state.value
+    assertEquals("wx", state.pendingChannel)
+    assertFalse(state.payChannelPending)
+
+    // 取消/清收银台后，未完成订单仍保留，可再次「继续支付」
+    viewModel.clearPendingPay()
+    state = viewModel.state.value
+    assertNull(state.pendingCashierUrl)
+    assertFalse(state.payChannelPending)
+    assertTrue(state.hasPendingOrder)
+  }
+
   private fun setMainDispatcher(scheduler: TestCoroutineScheduler) {
     Dispatchers.setMain(StandardTestDispatcher(scheduler))
   }
 
-  private fun meterInfo(meterNo: String): ElectricityMeterInfo =
-      ElectricityMeterInfo(id = 1, meterNo = meterNo, name = "电表$meterNo", ct = 1, price = 0.5)
+  private fun meterInfo(meterNo: String, payUrl: String? = null): ElectricityMeterInfo =
+      ElectricityMeterInfo(
+          id = 1,
+          meterNo = meterNo,
+          name = "电表$meterNo",
+          ct = 1,
+          price = 0.5,
+          payUrl = payUrl,
+      )
 
   private fun meter(campus: String, identityNo: String): ElectricityMeter =
       ElectricityMeter(id = 1, identityNo = identityNo, campus = campus, name = "电表$identityNo")
@@ -157,10 +245,15 @@ class ElectricityViewModelTest {
       return script.second.getOrThrow()
     }
 
-    override suspend fun submitPay(meterId: Int, writePower: Int): ElectricityPayResult =
-        ElectricityPayResult.Failure("测试中不提交支付")
+    var payResult: ElectricityPayResult = ElectricityPayResult.Failure("测试中不提交支付")
+    var cancelCalls = 0
+      private set
 
-    override suspend fun cancelPay(id: Int, serial: String) = Unit
+    override suspend fun submitPay(meterId: Int, writePower: Int): ElectricityPayResult = payResult
+
+    override suspend fun cancelPay(id: Int, serial: String) {
+      cancelCalls++
+    }
 
     override fun close() = Unit
   }

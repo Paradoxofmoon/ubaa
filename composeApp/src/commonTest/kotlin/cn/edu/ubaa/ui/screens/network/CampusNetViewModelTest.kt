@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -163,6 +164,36 @@ class CampusNetViewModelTest {
         assertEquals("https://cashier.cc-pay.cn/cashier?id=1", state.pendingCashierUrl)
         assertTrue(state.payChannelPending)
         assertEquals(1, backend.submitCount)
+      }
+
+  @Test
+  fun `选完渠道才允许拉起收银台，取消后清理待支付状态`() =
+      runTest(dispatcher) {
+        backend.payResult = ZfwPayResult.Success("https://cashier.cc-pay.cn/cashier?id=1", null)
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.fillLoginForm()
+        vm.login()
+        advanceUntilIdle()
+
+        vm.onAmountChange("10")
+        vm.onPayCaptchaChange("abcd")
+        vm.submitPay()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.payChannelPending)
+
+        vm.choosePayChannel("ali")
+        val chosen = vm.state.value
+        assertEquals("ali", chosen.pendingChannel)
+        assertFalse(chosen.payChannelPending)
+        assertEquals("https://cashier.cc-pay.cn/cashier?id=1", chosen.pendingCashierUrl)
+
+        vm.clearPendingPay()
+        val cleared = vm.state.value
+        assertNull(cleared.pendingCashierUrl)
+        assertFalse(cleared.payChannelPending)
+        assertFalse(cleared.ccpayReady, "清掉收银台时 cc-pay 预热标记也要复位")
+        assertEquals("wx", cleared.pendingChannel)
       }
 
   @Test

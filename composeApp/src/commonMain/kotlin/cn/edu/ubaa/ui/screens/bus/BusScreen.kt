@@ -24,9 +24,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,7 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.edu.ubaa.api.local.decodeCgyyCaptchaImage
-import cn.edu.ubaa.ui.common.components.InlineNotice
+import cn.edu.ubaa.ui.common.components.PayChannelDialog
+import cn.edu.ubaa.ui.common.components.PayLoginRequiredDialog
+import cn.edu.ubaa.ui.common.components.PayNoticeBar
 import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
@@ -61,10 +61,13 @@ fun BusScreen(
   var showCaptchaDialog by remember { mutableStateOf(false) }
 
   // 支付：复用校园卡/电费同款隐藏 WebView，按用户选择的渠道自动唤起对应支付 App
-  // ccpayReady：等 cc-pay 会话后台预热完成 + 用户选定渠道后才渲染收银台。
+  // 真正「准备拉起」：收银台就绪 + 已选渠道 + cc-pay 会话后台预热完成；否则不 start，避免残留「正在拉起…」
   val cashierUrl = uiState.pendingCashierUrl
-  val pay = rememberPayLaunch(cashierUrl, uiState.pendingChannel)
-  if (cashierUrl != null && !uiState.payChannelPending && uiState.ccpayReady) {
+  val payReady = cashierUrl != null && !uiState.payChannelPending && uiState.ccpayReady
+  val pay = rememberPayLaunch(if (payReady) cashierUrl else null, uiState.pendingChannel)
+  // 新一轮下单进入「选支付方式」时清掉上一轮残留的支付提示（已唤起/失败）
+  LaunchedEffect(uiState.payChannelPending) { if (uiState.payChannelPending) pay.reset() }
+  if (payReady) {
     SchemeTriggerWebView(
         cashierUrl = cashierUrl,
         channel = uiState.pendingChannel,
@@ -193,29 +196,12 @@ fun BusScreen(
       }
     }
 
-    // 支付唤起反馈：微信/支付宝首次唤起可能只打开 App 不进支付页，
-    // 这里给出「没反应？再试一次」——重放同一笔订单的 scheme，不会重新下单。
-    pay.notice()?.let { notice ->
-      Surface(
-          color = MaterialTheme.colorScheme.surface,
-          tonalElevation = 3.dp,
-          modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-      ) {
-        InlineNotice(
-            kind = notice.kind,
-            text = notice.text,
-            actionLabel = notice.actionLabel,
-            onAction = {
-              if (pay.canRetry) {
-                pay.retry()
-              } else {
-                pay.reset()
-                viewModel.clearPendingPay()
-              }
-            },
-        )
-      }
-    }
+    // 支付唤起反馈：统一底部悬浮提示条（正在拉起 / 已唤起可「再试一次」 / 未成功）
+    PayNoticeBar(
+        pay = pay,
+        onDismiss = viewModel::clearPendingPay,
+        modifier = Modifier.align(Alignment.BottomCenter),
+    )
   }
 
   if (showCaptchaDialog) {
@@ -236,9 +222,20 @@ fun BusScreen(
     PayChannelDialog(
         onChooseWx = { viewModel.choosePayChannel("wx") },
         onChooseAli = { viewModel.choosePayChannel("ali") },
-        onDismiss = viewModel::dismissPayChannel,
+        onDismiss = {
+          // 取消：放弃本轮收银台并清掉 pay 状态，避免提示条残留「正在拉起…」
+          pay.reset()
+          viewModel.dismissPayChannel()
+        },
     )
   }
+  PayLoginRequiredDialog(
+      pay = pay,
+      onDismiss = {
+        pay.reset()
+        viewModel.clearPendingPay()
+      },
+  )
 }
 
 @Composable
@@ -489,45 +486,10 @@ private fun CaptchaDialog(
             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(6.dp))
           }
-          Text("去支付")
+          Text("提交订单")
         }
       },
       dismissButton = { TextButton(onClick = onDismiss, enabled = !isBuying) { Text("取消") } },
-  )
-}
-
-/** 支付方式选择弹窗：微信 / 支付宝（选定后由隐藏 WebView 自动点击对应渠道）。 */
-@Composable
-private fun PayChannelDialog(
-    onChooseWx: () -> Unit,
-    onChooseAli: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = { Text("选择支付方式") },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(
-              "订单已提交，请选择支付渠道：",
-              style = MaterialTheme.typography.bodyMedium,
-          )
-          OutlinedButton(
-              onClick = onChooseWx,
-              modifier = Modifier.fillMaxWidth().height(48.dp),
-          ) {
-            Text("微信支付")
-          }
-          OutlinedButton(
-              onClick = onChooseAli,
-              modifier = Modifier.fillMaxWidth().height(48.dp),
-          ) {
-            Text("支付宝支付")
-          }
-        }
-      },
-      confirmButton = {},
-      dismissButton = { TextButton(onClick = onDismiss) { Text("稍后支付") } },
   )
 }
 

@@ -10,7 +10,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.LoadingBlock
 import cn.edu.ubaa.ui.common.components.NoticeKind
+import cn.edu.ubaa.ui.common.components.PayChannelDialog
 import cn.edu.ubaa.ui.common.components.PayLaunchNoticeDialog
+import cn.edu.ubaa.ui.common.components.PayLoginRequiredDialog
 import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import cn.edu.ubaa.ui.icons.LocalAppIcons
@@ -188,10 +190,13 @@ fun SportScreen(
       }
 
       // 场馆支付：cc-pay 收银台 → 隐藏 WebView 自动唤起微信/支付宝（复用校车/电费同款机制）
-      // ccpayReady：等 cc-pay 会话后台预热完成 + 用户选定渠道后才渲染，避免收银台页无会话。
+      // 真正「准备拉起」：收银台就绪 + 已选渠道 + cc-pay 会话后台预热完成；否则不 start，避免残留「正在拉起…」
       val payCashierUrl = uiState.payCashierUrl
-      val pay = rememberPayLaunch(payCashierUrl, uiState.payChannel)
-      if (payCashierUrl != null && !uiState.payChannelPending && uiState.ccpayReady) {
+      val payReady = payCashierUrl != null && !uiState.payChannelPending && uiState.ccpayReady
+      val pay = rememberPayLaunch(if (payReady) payCashierUrl else null, uiState.payChannel)
+      // 新一轮下单进入「选支付方式」时清掉上一轮残留的支付提示（已唤起/失败）
+      LaunchedEffect(uiState.payChannelPending) { if (uiState.payChannelPending) pay.reset() }
+      if (payReady && payCashierUrl != null) {
         SchemeTriggerWebView(
             cashierUrl = payCashierUrl,
             channel = uiState.payChannel,
@@ -211,11 +216,21 @@ fun SportScreen(
             viewModel.clearVenuePay()
           },
       )
+      PayLoginRequiredDialog(
+          pay = pay,
+          onDismiss = {
+            pay.reset()
+            viewModel.clearVenuePay()
+          },
+      )
       if (uiState.payChannelPending && payCashierUrl != null) {
-        SportPayChannelDialog(
+        PayChannelDialog(
             onChooseWx = { viewModel.chooseVenuePayChannel("wx") },
             onChooseAli = { viewModel.chooseVenuePayChannel("ali") },
-            onDismiss = viewModel::clearVenuePay,
+            onDismiss = {
+              pay.reset()
+              viewModel.clearVenuePay()
+            },
         )
       }
       // 无 cc-pay 收银台时才退回航财通·校园付扫码

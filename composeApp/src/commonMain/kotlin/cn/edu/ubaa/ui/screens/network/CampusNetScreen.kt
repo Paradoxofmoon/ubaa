@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,10 +24,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -41,6 +38,9 @@ import cn.edu.ubaa.ui.common.components.InfoRow
 import cn.edu.ubaa.ui.common.components.InlineNotice
 import cn.edu.ubaa.ui.common.components.NoticeKind
 import cn.edu.ubaa.ui.common.components.PageSection
+import cn.edu.ubaa.ui.common.components.PayChannelDialog
+import cn.edu.ubaa.ui.common.components.PayLoginRequiredDialog
+import cn.edu.ubaa.ui.common.components.PayNoticeBar
 import cn.edu.ubaa.ui.common.components.rememberPayLaunch
 import cn.edu.ubaa.ui.component.SchemeTriggerWebView
 import coil3.compose.AsyncImage
@@ -75,12 +75,16 @@ fun CampusNetScreen(
     onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  var showChannelPicker by remember { mutableStateOf(false) }
-  val pay = rememberPayLaunch(uiState.pendingCashierUrl, uiState.pendingChannel)
+  // 真正「准备拉起」：收银台就绪 + 已选渠道 + cc-pay 会话预热完成；否则不 start，避免残留「正在拉起…」
+  val cashierUrl = uiState.pendingCashierUrl
+  val payReady = cashierUrl != null && !uiState.payChannelPending && uiState.ccpayReady
+  val pay = rememberPayLaunch(if (payReady) cashierUrl else null, uiState.pendingChannel)
+  // 新一轮充值进入「选支付方式」时清掉上一轮残留的支付提示（已唤起/失败）
+  LaunchedEffect(uiState.payChannelPending) { if (uiState.payChannelPending) pay.reset() }
 
-  if (uiState.pendingCashierUrl != null && !uiState.payChannelPending) {
+  if (payReady && cashierUrl != null) {
     SchemeTriggerWebView(
-        cashierUrl = uiState.pendingCashierUrl,
+        cashierUrl = cashierUrl,
         channel = uiState.pendingChannel,
         onDiagnose = pay::onDiagnose,
         onSchemeTriggered = pay::onSchemeTriggered,
@@ -92,39 +96,25 @@ fun CampusNetScreen(
         onTimeout = pay::onTimeout,
     )
   }
+  // 支付方式弹窗：充值单提交成功 → 选微信/支付宝 → 才拉起收银台
   if (uiState.payChannelPending) {
-    showChannelPicker = true
-  }
-  if (showChannelPicker) {
-    AlertDialog(
-        onDismissRequest = {
-          showChannelPicker = false
+    PayChannelDialog(
+        onChooseWx = { onChoosePayChannel("wx") },
+        onChooseAli = { onChoosePayChannel("ali") },
+        onDismiss = {
+          // 取消：放弃本轮收银台并清掉 pay 状态，避免提示条残留「正在拉起…」
+          pay.reset()
           onClearPendingPay()
-        },
-        title = { Text("选择支付方式") },
-        text = { Text("充值单已提交，选择用哪个 App 完成支付。") },
-        confirmButton = {
-          TextButton(
-              onClick = {
-                showChannelPicker = false
-                onChoosePayChannel("wx")
-              }
-          ) {
-            Text("微信支付")
-          }
-        },
-        dismissButton = {
-          TextButton(
-              onClick = {
-                showChannelPicker = false
-                onChoosePayChannel("ali")
-              }
-          ) {
-            Text("支付宝")
-          }
         },
     )
   }
+  PayLoginRequiredDialog(
+      pay = pay,
+      onDismiss = {
+        pay.reset()
+        onClearPendingPay()
+      },
+  )
 
   Box(modifier = modifier.fillMaxSize()) {
     Column(
@@ -133,7 +123,7 @@ fun CampusNetScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
                 // 底部留出悬浮提示条的高度，避免最后一块内容被遮住
-                .padding(bottom = if (pay.notice() != null) 72.dp else 0.dp),
+                .padding(bottom = if (pay.notice() != null) 96.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       // 顶部提示：登录结果 / 错误
@@ -180,31 +170,12 @@ fun CampusNetScreen(
       Spacer(Modifier.height(8.dp))
     }
 
-    // 支付进度条：悬浮在屏幕底部，不随页面滚动。之前放在滚动内容末尾，
-    // 登录后的页面比屏幕高，用户根本看不到「再试一次」，等于没有反馈。
-    pay.notice()?.let { notice ->
-      Surface(
-          color = MaterialTheme.colorScheme.surface,
-          tonalElevation = 3.dp,
-          modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-      ) {
-        Box(Modifier.fillMaxWidth()) {
-          InlineNotice(
-              kind = notice.kind,
-              text = notice.text,
-              actionLabel = notice.actionLabel,
-              onAction = {
-                if (pay.canRetry) {
-                  pay.retry()
-                } else {
-                  pay.reset()
-                  onClearPendingPay()
-                }
-              },
-          )
-        }
-      }
-    }
+    // 支付进度条：统一底部悬浮提示条，不随页面滚动。
+    PayNoticeBar(
+        pay = pay,
+        onDismiss = onClearPendingPay,
+        modifier = Modifier.align(Alignment.BottomCenter),
+    )
   }
 }
 
