@@ -4,6 +4,8 @@
 
 本仓库为 [BUAASubnet/UBAA](https://github.com/BUAASubnet/UBAA)（MIT License）的衍生维护分支，按 MIT 协议开放源码，保留了最初作者的版权标注（见 [LICENSE](LICENSE)）。
 
+> 开发/交接文档：[docs/HANDOVER.md](docs/HANDOVER.md)（环境、构建、已实现功能、待办、踩坑，随每次迭代更新）
+
 ---
 
 ## 下载安装
