@@ -1,7 +1,7 @@
 # UBAA 开发交接文档（Paradoxofmoon/ubaa）
 
-> 最后更新：2026-12-20 23:30（Asia/Shanghai）
-> 维护约定：**每次开发 / 修复 / 发布后都要更新本文件**：更新顶部日期、对应小节状态、末尾「更新记录」；与代码改动同一次 commit 提交。交接时先读本文，再看 `README.md` 与 `git log`。
+> 最后更新：2026-12-21 00:35（Asia/Shanghai）
+> 维护约定（**分工**）：**AI 维护** = §1–§9（项目/环境/已实现功能/开发内容/代码地图/待办中的 AI 侧项/测试/踩坑/更新记录）：每次开发、修复、发布后更新顶部日期、相关小节与「更新记录」，与代码改动同一次 commit 提交。**用户自维护** = 文末「§10 用户自维护区」（真机走查结论、真实账号实测、扫码签到 Phase 0 等 AI 做不了或需本人操作的事）：**由用户手写，AI 不修改该节、不代写、不跟踪**。交接时先读本文，再看 `README.md` 与 `git log`。
 
 ---
 
@@ -171,8 +171,7 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 
 ### 4.4 扫码签到（iClass）——Phase 0 已做，Phase 1 未开始
 
-- **合规红线**（用户已接受）：不伪造 `signId`/二维码、不代签、不做远程代签或代理；只有用户本人在教室扫老师现场二维码才提交。公开仓库不内置任何绕过手段。
-- **协议现状（2026-12 实测）**：老师端二维码格式已变为 `http://iclass.buaa.edu.cn:8081/app/course/stu_scan_sign.action?courseSchedId=<id>&timestamp=<ms>`（**没有 `signId`**，8081 端口、无 `/eschool`）。旧文档的 `signId` 形态已过时。
+-**协议现状（2026-12 实测）**：老师端二维码格式已变为 `http://iclass.buaa.edu.cn:8081/app/course/stu_scan_sign.action?courseSchedId=<id>&timestamp=<ms>`（**没有 `signId`**，8081 端口、无 `/eschool`）。旧文档的 `signId` 形态已过时。
   - 未认证探测：8081 该 URL → `{"STATUS":"1","ERRCODE":"100","ERRMSG":"!appMsg.qxktSign!"}`；8346 `/eschool/app/course/stu_scan_sign.action?courseSchedId=...&timestamp=...&id=1` → `{"STATUS":"1","ERRCODE":"100","ERRMSG":"用户不存在!"}`（说明 8346 路径接受 `courseSchedId+timestamp` 并校验 `id`）。
   - 8347 App 接口「今日课程」：`GET /app/course/get_stu_course_sched.action?id=<uid>&dateStr=<yyyyMMdd>`（header `sessionId`）→ 字段 `id`（= `courseSchedId`）、`courseId`、`courseName`、`teacherName`、`classBeginTime`、`classEndTime`、`signStatus`（0 未签/1 已签）。`LocalSigninApi.getTodayClasses()` 已按此实现且失败可见（`b9ec7c0`）。
 - **现有代码**：
@@ -240,11 +239,9 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 ### P0（阻塞用户）
 - 无（当前编译、测试、CI 均绿）。
 
-### P1（待验证 / 待用户反馈）
-1. **支付 UI 统一（`598307e`）真机走查**：2026-12-20 22:43 已装包，等用户反馈：校园卡点「立即充值」→ 弹窗选微信/支付宝 → 拉起；电费「确认支付 / 继续支付」同；校园网/校车/场馆弹窗是否一致；取消后不应残留「正在拉起微信…」。
-2. **考勤查询明细接口**：学期/课程已通（12-19 日志）；`get_my_course_sign_detail.action` 响应未确认。若用户报失败：加临时 `ATTEND` 日志出诊断包 → 看真实响应字段/是否需要 query `sessionId` → 调 `AttendanceSupport.kt`。
-3. **扫码签到 Phase 0**：缺 `testuser/testpasswd`（`local.properties`）+ 下一堂课的真实二维码；见 §4.4。
-4. **手机存储**：内部存储长期 99%+（多次只剩 <500MB），需用户清理；否则每次装包先 `pm trim-caches 12G`。
+### P1（需用户操作/验证的事项）
+- 统一放在文末「§10 用户自维护区」：由用户手写与维护（真机走查、考勤明细实测、扫码签到 Phase 0 等 AI 做不了或需本人操作确认的部分）。**AI 侧不代写、不跟踪该节**；AI 只在与代码相关的上下文（如 §4.3、§4.4）记录「代码当前状态 / 已知的接口事实」，实测结论以 §10 为准。
+- 装包相关：手机内部存储若报 `not enough space`，先 `adb shell pm trim-caches 12G` 再装（见 §2.3）。
 
 ### P2（审计遗留，可后续做）
 - 校园卡取消支付后旧订单未关闭可能挡新单（cc-pay 旧单未关时开新单可能失败）；电费有「未完成订单→继续支付」兜底，校园卡没有续付入口。可选：卡片保留「继续支付」或提示。
@@ -298,9 +295,25 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 
 | 日期 | 摘要 | 相关提交 |
 |---|---|---|
+| 2026-12-21 | 交接文档拆分维护范围：§1–§9 由 AI 维护；新增 §10「用户自维护区」由用户手写（AI 不修改该节） | 本次文档提交 |
 | 2026-12-20 | 统一六处支付入口 UI（共享 `PayChannelDialog`/`PayLoginRequiredDialog`/`PayNoticeBar`、校园卡/电费改「点支付→弹窗选渠道」、修取消残留提示条、校车按钮文案）；真机 22:43 安装待走查；本文档创建 | `598307e`、本文档提交 |
 | 2026-12-19 | 修复收银台残留旧 `connect.sid` 导致跳登录页（`buildCcpayWebViewDomainCookies`），真机验证支付成功；干净正式包 14:13 安装；CI 绿 | `a21b403`、`f44aa02` |
 | 2026-12-18 | 新增考勤查询（`81440b8`）；Phase 0 适配实测二维码格式（`4942199`）；第二轮团队审查修复 + 全量格式化；推送并 CI 绿 | `81440b8`、`4942199`、`c752730` 等 |
 | 2026-12-01 | 校园卡收银台地址未解析修复；支付唤起状态机/WebView 生命周期/诊断 | `1632f00` 及之前 |
 
 > 下次更新时请在表头追加一行，并同步更新顶部「最后更新」与相关小节状态。
+
+---
+
+## 10. 用户自维护区（由用户手写，AI 不修改）
+
+> **本节归用户维护**：AI 做不了、需要你本人操作或确认的事（真机走查结果、真实账号实测、扫码签到 Phase 0、手机端事项等）。**AI 不修改、不代写、不跟踪本节任何内容**；AI 只在 §1–§9 维护与代码相关的部分。实测结论以本节为准。
+>
+> 写法随意：按日期追加「做了什么 → 结果/结论 → 后续动作」即可。下面几行是 2026-12-20 划分维护范围时的初始占位（可随意改写或删除）。
+
+| 日期 | 事项 | 结果 / 结论 | 后续动作 |
+|---|---|---|---|
+| （待填） | 支付 UI 统一（`598307e`，12-20 22:43 装包）真机走查 |  |  |
+| （待填） | 考勤查询明细（点开一门课能否看到每次课明细） |  |  |
+| （待填） | 扫码签到 Phase 0（`local.properties` 凭据 + 下一堂课真实二维码） |  |  |
+| （待填） | 手机存储清理 |  |  |
