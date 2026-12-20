@@ -231,8 +231,10 @@ internal class LocalSigninApiBackend : SigninApiBackend {
       loginLastError = null
       return Result.success(SigninActionResponse(code = 400, success = false, message = error))
     }
-    // 显式取出非空会话，避免 lambda 内对可空局部变量的 smart cast 失效（CI 报 Unresolved sessionId）。
-    val session = signinSession
+    // 显式声明非空类型：Kotlin 在后续 try/lambda 内不保证 smart cast 仍生效（CI 曾报 Unresolved sessionId）。
+    val session: LocalSigninSession = signinSession
+    val sessionId = session.sessionId
+    val signinUserId = session.userId
 
     return try {
       val timestamp =
@@ -266,7 +268,7 @@ internal class LocalSigninApiBackend : SigninApiBackend {
               url = localIclassAppUrl(IclassScanSignProtocol.SIGN_SECRET_PATH),
               formParameters = Parameters.build {},
           ) {
-            header("sessionId", session.sessionId)
+            header("sessionId", sessionId)
             header(HttpHeaders.Accept, "application/json")
             parameter("code", wecomOAuthCode)
           }
@@ -293,10 +295,10 @@ internal class LocalSigninApiBackend : SigninApiBackend {
               url = localIclassAppUrl(IclassScanSignProtocol.SCAN_SIGN_PATH),
               formParameters = Parameters.build {},
           ) {
-            header("sessionId", session.sessionId)
+            header("sessionId", sessionId)
             parameter("courseSchedId", courseId)
             parameter("timestamp", timestamp)
-            parameter("id", session.userId)
+            parameter("id", signinUserId)
             parameter("taskid", taskid)
             parameter("nonce", nonce)
             parameter("signature", signature)
