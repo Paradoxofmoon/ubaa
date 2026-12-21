@@ -222,6 +222,21 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 - **CI**：`1402a61` 全绿（Test Compilation / Build Android APK / Auto Format）。
 - **APK**：`/var/minis/mounts/minis/UBAA-Android-v1.10.0-20261221-企微签到.apk`（29.0 MB，sha256 `447ec1ee…`，来自 run 50667680652 的 `ubaa-release` artifact，HEAD `1402a61`）。
 
+#### 4.4.3 首次真机实测 + GET 修复（2026-12-21 13:5x-14:1x）
+
+- 用户真机点「签到」→ 提示「无法连接企业微信授权服务」（= CONFIG 阶段）。
+- **根因（实测坐实）**：`qywx.buaa.edu.cn/wework_admin/client_corp_conf` **只接受 GET**：
+  - GET → 200 `application/json`（15327 B，含 `corp_id`）
+  - POST（含 `Content-Type: application/x-protobuf`）→ 200 **`text/html`**（15838 B，错误页）
+  - 我此前 `loadConfig()` 用 POST → 拿到 HTML → `parseToJsonElement` 抛 → 被 CONFIG catch → 误报「连不上」。
+  - 修复（`db9dc09`）：`IclassWecomClient` 增加 `get` 通道（`defaultWecomGet()`），`loadConfig` 改用 GET。
+  - 其它原生协议请求（`/cgi-bin/unkey`、`/cgi-bin/`）仍用 POST + `application/x-protobuf`（保持 UBAA 原样）。
+- 排障增强（`2680ae1`）：`IclassWecomException.shortDiagnostic()` = `STAGE: detail`；
+  `SigninApi.performSigninWithWecom` 失败消息 = `userMessage()（shortDiagnostic()）`。
+- CI `db9dc09` 全绿；**修复版 APK**：`/var/minis/mounts/minis/UBAA-Android-v1.10.0-20261221-企微签到-fix.apk`（29,027,894 B，sha256 `c36b87a1…`）。
+- 网络事实：`qywx.buaa.edu.cn` → **10.212.28.18（校内地址）**。用户在校园网内，沙盒也可直连。
+- 值 27 MB 的教训：写 HTTP 客户端前先 curl 一下方法（GET/POST）与 content-type，不要凭「协议协议」想当然。
+
 ### 4.5 NFC 校园卡读取器（只读）与本地签到
 
 - `composeApp/.../ui/screens/nfc/`：`CampusCardReaderScreen`、`CampusCardModels`、Android `CampusCardReader.android.kt`（MifareUltralight? 实为 M1 扇区读 + CPU 卡号）、`MifareSummaryReader.kt`（纯函数解析 M1 摘要：排除扇区尾块/块 0、4K 卡用 `sectorToBlock`）、`hexByte` 纯 Kotlin 十六进制（避免 `String.format` 在 iOS/JS/Wasm 不可用）。
