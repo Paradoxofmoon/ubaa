@@ -35,8 +35,8 @@ internal fun defaultWecomPost(): suspend (String, Map<String, String>, ByteArray
     }
 
 /**
- * 企微配置接口只接受 GET（POST 会返回 HTML 错误页），所以单独一条 GET 通道。
- * 其余原生协议请求（`/cgi-bin/unkey`、`/cgi-bin/`）走 POST + protobuf。
+ * 企微配置接口只接受 GET（POST 会返回 HTML 错误页），所以单独一条 GET 通道。 其余原生协议请求（`/cgi-bin/unkey`、`/cgi-bin/`）走 POST +
+ * protobuf。
  */
 internal fun defaultWecomGet(): suspend (String, Map<String, String>) -> ByteArray =
     { url, headers ->
