@@ -248,6 +248,17 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 - **删除方法（验证完后）**：删 `SigninDebugSection.kt`；`SettingsScreen` 去掉可选参数 + 那一段 `signinViewModel?.let { SigninDebugSection(...) }`；`MainRouteContent` 去掉 `signinViewModel = deps.signinViewModel`。
 - CI `b0d7241` 全绿；APK：`/var/minis/mounts/minis/UBAA-Android-v1.10.0-20261221-企微签到-测试按钮.apk`（29,027,894 B，sha256 `19fca151…`）。
 
+#### 4.4.5 层3 真机验证通过（2026-12-21 14:41）
+
+- 用户真机：设置页 → 签到测试（临时）→ 「测试签到」→ **显示「签到成功」**。⇒ 企微原生链路 + 签名协议全链 OK
+  （qywx 配置 GET → RSA 登录 → get_st / get_hkey → check_oauth2 → get_sign_secret → HMAC → stu_scan_sign）。
+- **测试入口改为默认隐藏**（代码保留）：`SettingsScreen` 里 `if (SHOW_SIGNIN_DEBUG)`（`private val SHOW_SIGNIN_DEBUG = false`），
+  `SigninDebugSection.kt` 保留。重新验证时把该常量改 `true` 重新构建。
+- 下一步（等下次上课正式验证后）：上正式版 —— ① `SHOW_SIGNIN_DEBUG` 保持 false；
+  ② 把「课程签到」页 / 首页待办的入口接到层3（已接：`SigninViewModel.performSignin` 走 `performSigninWithWecom`）；
+  ③ 考虑「签到窗口」是否放宽（目前待办仍只显示于课前 10 分钟 ~ 下课）。
+- 待办：`loadedOnce` 失败不重置的小坑（§4.4.4 提到前的讨论）—— 用户说先不动。
+
 ### 4.5 NFC 校园卡读取器（只读）与本地签到
 
 - `composeApp/.../ui/screens/nfc/`：`CampusCardReaderScreen`、`CampusCardModels`、Android `CampusCardReader.android.kt`（MifareUltralight? 实为 M1 扇区读 + CPU 卡号）、`MifareSummaryReader.kt`（纯函数解析 M1 摘要：排除扇区尾块/块 0、4K 卡用 `sectorToBlock`）、`hexByte` 纯 Kotlin 十六进制（避免 `String.format` 在 iOS/JS/Wasm 不可用）。

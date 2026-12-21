@@ -157,10 +157,13 @@ fun SettingsScreen(
     }
   }
 
-  // 临时：签到测试入口（2026-12-21 加，验证完删）
-  signinViewModel?.let { viewModel ->
-    Spacer(modifier = Modifier.height(24.dp))
-    SigninDebugSection(signinViewModel = viewModel)
+  // 签到测试入口（2026-12-21 加）：代码保留，默认不显示；上正式版时这里保持 false。
+  // 需要再验证时把 SHOW_SIGNIN_DEBUG 改成 true 重新构建即可（或删掉本段）。
+  if (SHOW_SIGNIN_DEBUG) {
+    signinViewModel?.let { viewModel ->
+      Spacer(modifier = Modifier.height(24.dp))
+      SigninDebugSection(signinViewModel = viewModel)
+    }
   }
 
   pendingMode?.let { mode ->
@@ -182,3 +185,6 @@ fun SettingsScreen(
     )
   }
 }
+
+/** 签到测试入口是否显示（默认 false：代码保留但不进 UI）。验证层3 时临时改 true。 */
+private val SHOW_SIGNIN_DEBUG = false
