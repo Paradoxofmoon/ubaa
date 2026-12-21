@@ -28,8 +28,7 @@ import cn.edu.ubaa.ui.screens.signin.SigninViewModel
 /**
  * **临时**签到测试入口（2026-12-21 加，验证层3 企微签名链用）。
  *
- * 签名链已能用测试按钮绕开「课前 10 分钟」窗口：点这里可直接对今天**任意**课程发起一次真实签到
- * （包含已签过、已过上课时间的课）。验证完成后可整块删除：
+ * 签名链已能用测试按钮绕开「课前 10 分钟」窗口：点这里可直接对今天**任意**课程发起一次真实签到 （包含已签过、已过上课时间的课）。验证完成后可整块删除：
  * - 删除本文件
  * - `SettingsScreen` 去掉 `signinViewModel` 参数与末尾的 `SigninDebugSection(...)` 调用
  * - `MainRouteContent` 里 `SettingsScreen(...)` 去掉传参
@@ -50,9 +49,7 @@ internal fun SigninDebugSection(
     )
     Spacer(modifier = Modifier.height(8.dp))
     Text(
-        text =
-            "绕过「课前 10 分钟」窗口，直接对今日课程发起真实签到（走企微签名链）。" +
-                " 验证完可删。",
+        text = "绕过「课前 10 分钟」窗口，直接对今日课程发起真实签到（走企微签名链）。" + " 验证完可删。",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
