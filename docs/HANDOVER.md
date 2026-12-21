@@ -237,6 +237,17 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 - 网络事实：`qywx.buaa.edu.cn` → **10.212.28.18（校内地址）**。用户在校园网内，沙盒也可直连。
 - 值 27 MB 的教训：写 HTTP 客户端前先 curl 一下方法（GET/POST）与 content-type，不要凭「协议协议」想当然。
 
+#### 4.4.4 临时签到测试入口（2026-12-21 14:3x，验证完删）
+
+- 背景：签到待办仍受「课前 10 分钟窗口」限制（`buildSigninTodoItems`），过了上课时间就看不到入口 → 无法验证层3。
+- **临时加**：设置页底部「签到测试（临时）」section（`ui/screens/menu/SigninDebugSection.kt`）。
+  - 「加载/刷新今日课程」→ 调 `SigninViewModel.loadTodayClasses()` → 列出今日**全部**课程（含已签/已过时间）
+  - 每门课「测试签到」→ 直接 `SigninViewModel.performSignin(courseId)`（层3 链路）—— **不受窗口限制**
+  - 结果直接显示：成功 / 「签到失败: …」/「签到异常: …（STAGE: detail）」
+  - 接线：`SettingsScreen(signinViewModel = deps.signinViewModel)`（新增可选参数）← `MainRouteContent`
+- **删除方法（验证完后）**：删 `SigninDebugSection.kt`；`SettingsScreen` 去掉可选参数 + 那一段 `signinViewModel?.let { SigninDebugSection(...) }`；`MainRouteContent` 去掉 `signinViewModel = deps.signinViewModel`。
+- CI `b0d7241` 全绿；APK：`/var/minis/mounts/minis/UBAA-Android-v1.10.0-20261221-企微签到-测试按钮.apk`（29,027,894 B，sha256 `19fca151…`）。
+
 ### 4.5 NFC 校园卡读取器（只读）与本地签到
 
 - `composeApp/.../ui/screens/nfc/`：`CampusCardReaderScreen`、`CampusCardModels`、Android `CampusCardReader.android.kt`（MifareUltralight? 实为 M1 扇区读 + CPU 卡号）、`MifareSummaryReader.kt`（纯函数解析 M1 摘要：排除扇区尾块/块 0、4K 卡用 `sectorToBlock`）、`hexByte` 纯 Kotlin 十六进制（避免 `String.format` 在 iOS/JS/Wasm 不可用）。
