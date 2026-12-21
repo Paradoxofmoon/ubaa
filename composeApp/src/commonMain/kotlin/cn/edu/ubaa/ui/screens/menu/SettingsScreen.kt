@@ -36,6 +36,8 @@ fun SettingsScreen(
     availableModes: List<ConnectionMode>,
     onModeSelected: (ConnectionMode) -> Unit,
     modifier: Modifier = Modifier,
+    /** 临时：签到测试入口用（验证完删）。 */
+    signinViewModel: cn.edu.ubaa.ui.screens.signin.SigninViewModel? = null,
 ) {
   var pendingMode by remember { mutableStateOf<ConnectionMode?>(null) }
   val iconSet by cn.edu.ubaa.api.IconSetStore.current.collectAsState()
@@ -153,6 +155,12 @@ fun SettingsScreen(
         }
       }
     }
+  }
+
+  // 临时：签到测试入口（2026-12-21 加，验证完删）
+  signinViewModel?.let { viewModel ->
+    Spacer(modifier = Modifier.height(24.dp))
+    SigninDebugSection(signinViewModel = viewModel)
   }
 
   pendingMode?.let { mode ->

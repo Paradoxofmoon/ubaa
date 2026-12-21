@@ -269,6 +269,7 @@ private fun HomeGroupRoute(screen: AppScreen, deps: MainRouteDeps) {
             currentMode = deps.connectionMode,
             availableModes = deps.availableConnectionModes,
             onModeSelected = deps.onConnectionModeSelected,
+            signinViewModel = deps.signinViewModel,
         )
     AppScreen.ABOUT -> AboutScreen()
     else -> Unit
