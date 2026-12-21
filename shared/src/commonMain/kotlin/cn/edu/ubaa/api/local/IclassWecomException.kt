@@ -20,6 +20,9 @@ internal class IclassWecomException(
     OAUTH,
   }
 
+  /** 排障用的短摘要：`stage: detail`（detail 里不要放密码等敏感信息）。 */
+  fun shortDiagnostic(): String = "${stage.name}: $detail"
+
   /** 给用户看的一句话（中文，不含技术细节）。 */
   fun userMessage(): String =
       when (stage) {

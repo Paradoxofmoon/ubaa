@@ -89,7 +89,13 @@ class SigninApi(
           throw e
         } catch (e: Exception) {
           val classified = cn.edu.ubaa.api.local.IclassScanSignin.classify(e)
-          return Result.failure(IllegalStateException(classified.userMessage(), classified))
+          // 用户消息在前，排障摘要（stage: detail）附在后面——detail 不含密码/令牌。
+          return Result.failure(
+              IllegalStateException(
+                  "${classified.userMessage()}（${classified.shortDiagnostic()}）",
+                  classified,
+              )
+          )
         }
     return currentBackend().performSigninWithCode(courseId, code)
   }
