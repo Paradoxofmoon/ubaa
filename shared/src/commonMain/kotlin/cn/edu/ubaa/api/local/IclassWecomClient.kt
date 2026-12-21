@@ -15,12 +15,14 @@ import kotlinx.serialization.json.jsonPrimitive
 internal class IclassWecomClient(
     private val post:
         suspend (url: String, headers: Map<String, String>, body: ByteArray) -> ByteArray,
+    private val get: suspend (url: String, headers: Map<String, String>) -> ByteArray,
 ) {
   /** 拉取企微配置：`corp_id` + RSA 公钥（PEM DER）。 */
   suspend fun loadConfig(): IclassWecomConfig {
     val body =
         try {
-          post(IclassWecomProtocol.CONFIG_URL, emptyMap(), ByteArray(0)).decodeToString()
+          // qywx 的 client_corp_conf 只接受 GET：POST 会返回 HTML 错误页（2026-12-21 实测）。
+          get(IclassWecomProtocol.CONFIG_URL, emptyMap()).decodeToString()
         } catch (e: Exception) {
           throw IclassWecomException(
               IclassWecomException.Stage.CONFIG,

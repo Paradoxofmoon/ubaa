@@ -1,6 +1,7 @@
 package cn.edu.ubaa.api.local
 
 import io.ktor.client.call.body
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -33,4 +34,18 @@ internal fun defaultWecomPost(): suspend (String, Map<String, String>, ByteArray
       response.body<ByteArray>()
     }
 
-internal fun createWecomClient(): IclassWecomClient = IclassWecomClient(defaultWecomPost())
+/**
+ * 企微配置接口只接受 GET（POST 会返回 HTML 错误页），所以单独一条 GET 通道。
+ * 其余原生协议请求（`/cgi-bin/unkey`、`/cgi-bin/`）走 POST + protobuf。
+ */
+internal fun defaultWecomGet(): suspend (String, Map<String, String>) -> ByteArray =
+    { url, headers ->
+      val response =
+          LocalUpstreamClientProvider.shared().get(url) {
+            headers.forEach { (key, value) -> header(key, value) }
+          }
+      response.body<ByteArray>()
+    }
+
+internal fun createWecomClient(): IclassWecomClient =
+    IclassWecomClient(post = defaultWecomPost(), get = defaultWecomGet())
