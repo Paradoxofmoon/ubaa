@@ -230,6 +230,12 @@ private fun AttendanceCourseCard(
               )
               Spacer(Modifier.height(8.dp))
             }
+            // 说明：iClass 的考勤明细要「正式上课后」才生成/刷新（签到成功 ≠ 立刻出现在这里）。
+            InlineNotice(
+                kind = NoticeKind.Info,
+                text = "签到记录要等正式上课后才会出现在这里（刚签完不会立刻显示）。",
+            )
+            Spacer(Modifier.height(8.dp))
             if (records.isEmpty()) {
               Text(
                   text = "暂无考勤记录",
