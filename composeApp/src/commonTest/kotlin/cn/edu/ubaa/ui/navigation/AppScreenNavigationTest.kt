@@ -40,7 +40,6 @@ class AppScreenNavigationTest {
     assertEquals(BottomNavTab.REGULAR, appScreenBottomTab(AppScreen.NETWORK))
     assertEquals(BottomNavTab.ADVANCED, appScreenBottomTab(AppScreen.SPORT_HOME))
     assertEquals(BottomNavTab.ADVANCED, appScreenBottomTab(AppScreen.BUS_HOME))
-    assertEquals(BottomNavTab.ADVANCED, appScreenBottomTab(AppScreen.CAMPUS_CARD_READER))
   }
 
   @Test

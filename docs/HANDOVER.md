@@ -108,7 +108,6 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 | 电费 | 电表树/查询/购电/未完成订单继续支付/删除订单 | ✅ | 走 cc-pay 收银台；`http(80)` 直连 |
 | 阳光打卡 | 打卡列表/新增 | ✅ | |
 | 研讨室 | 预约（原生 + 网页兜底）、我的预约、门锁密码、入场验票码 | ✅ | 网页路径保留 `CgyyWebViewReserveScreen` |
-| 校园卡读取器（NFC） | 只读 M1/CPU 卡摘要 + 本地「刷卡签到」记录 | ✅ | 只读、不写卡、不模拟卡；不涉及支付 |
 | 考勤查询（iClass） | 学期 → 课程 → 每次课签到明细 | ✅ | 2026-12-18 新增，见 §4.3；明细要「正式上课后」才有（明细区已加提示）。 |
 | 课程签到（iClass） | 首页待办「签到」/ 课程签到页 → 一键签到 | ✅ | 2026-12-23 上线（v1.11.0）：走**层3**（企微 OAuth code → `get_sign_secret` → HMAC → `stu_scan_sign`），见 §4.4.1–4.4.6；需设置里「记住密码」。待办仍只在「课前 10 分钟 ~ 下课」显示。 |
 | 扫码签到（原生直提，已否决） | 解析二维码 → 直接 POST 签到 | ⛔ 已否决 | 2026-12-21 实测必须企业微信 OAuth code；**但**企微链路的「一键签到」已实现并验证（见上一行 / §4.4.1） |
@@ -274,11 +273,14 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 **测试入口**：`SHOW_SIGNIN_DEBUG=false`（`SigninDebugSection.kt` 保留）。
 **已知**：考勤明细要上课后才有（已加提示）；`loadedOnce` 失败不重置（未修）；考勤查询页无刷新入口。
 
-### 4.5 NFC 校园卡读取器（只读）与本地签到
+### 4.5 NFC 校园卡读取器 —— 已移除（2026-12-23）
 
-- `composeApp/.../ui/screens/nfc/`：`CampusCardReaderScreen`、`CampusCardModels`、Android `CampusCardReader.android.kt`（MifareUltralight? 实为 M1 扇区读 + CPU 卡号）、`MifareSummaryReader.kt`（纯函数解析 M1 摘要：排除扇区尾块/块 0、4K 卡用 `sectorToBlock`）、`hexByte` 纯 Kotlin 十六进制（避免 `String.format` 在 iOS/JS/Wasm 不可用）。
-- 只读、不写卡、不模拟卡；「刷卡签到」只是本地记录（`2d5daeb`），不是学校考勤。
-- 审查修复：`aa746b1`（尾块/4K 块号/互斥读/组合期状态）、`eba7301`（跨平台 hex）。
+- 受限于手机厂商 / ROM 的 NFC 权限策略，大多数手机无法正常使用该功能 → 用户决定**整块删除**。
+- 已删：`ui/screens/nfc/CampusCardReaderScreen.kt`、`nfc/` 整包（`CampusCardModels`、`CampusCardReader.*`、`MifareSummaryReader`、`UnsupportedCampusCardReader`）、
+  `commonTest/.../nfc/MifareSummaryReaderTest.kt`、`shared/.../storage/CampusCardCheckInStore.kt`、
+  `AppScreen.CAMPUS_CARD_READER` 枚举 + 路由 + 高级功能宫格入口、`MainActivity.onNewIntent`（`NfcForegroundBridge`）、
+  AndroidManifest 的 `NFC` 权限 / `nfc` feature 声明、`AppScreenNavigationTest` 的对应断言。
+- 历史（旧实现细节，仅供考古）：M1 扇区读 + CPU 卡号、`MifareSummaryReader` 纯函数解析、`hexByte` 纯 Kotlin 十六进制。
 
 ### 4.6 2026-12-18 大审查轮（团队 2 轮 + 复核）
 
@@ -290,7 +292,6 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 - **屏幕层**：41 个页面的错误态/重试/可访问性/格式化（`6c4c287`）；`BykcCourseDetailScreen` 重试回调；`ExamScreen` 行内通知；`BykcTextFormat`/`ExamTimelineFormat`/`ClassroomDateFormat`/`YgdkDisplayFormat` 等纯函数 + 测试。
 - **共享/日志**：`LocalCookieStore` 会话存储加固；`LocalConnectionAuth` 校验容错；`DebugFileSink`/Ktor 日志受 `platformLogEnabled` 门禁；`RedactingHttpLogger` 脱敏（ZFW 学号/captcha、URL query、异常消息）；`DebugLogRedactionTest`、`LocalConnectionSessionValidationTest`、`DebugFileSinkTest`。
 - **支付**：见 §4.1（`8a9088c`、`17e8115`）。
-- **NFC**：见 §4.5。
 - **评教**：`f720dce` 列表失败可见（不再伪装空成功）。
 
 ### 4.7 更早的功能/修复（187 行历史，按需查 `git log`）
@@ -313,7 +314,6 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 | 收银台会话/cookie | `shared/.../api/local/{CcpaySession,LocalCookieStore,LocalCardApi}.kt`；`CardApi.kt` |
 | 支付页 | `ui/screens/{card/CardScreen+CardViewModel,electricity/ElectricityScreen+ElectricityViewModel,network/CampusNetScreen+ViewModel,bus/BusScreen+BusViewModel,sport/SportScreen+SportGrabScreen+SportGrabViewModel+SportPay}.kt` |
 | 签到/考勤 | `shared/.../api/local/{LocalSigninApi,AttendanceSupport}.kt`；`api/feature/SigninApi.kt`；`model/dto/Signin.kt`；`ui/screens/signin/*`；`ui/screens/attendance/*`；`shared/src/jvmTest/.../LocalQrSigninRealIntegrationTest.kt` |
-| NFC | `ui/screens/nfc/*`（`CampusCardReader.android.kt` 等 actual） |
 | 课表/考试/成绩 | `ui/screens/schedule/*`、`exam/*`、`grade/*`；`shared/.../api/local/LocalScheduleApi.kt` 等 |
 | 博雅/希冀/SPOC/评教 | `ui/screens/{bykc,judge,spoc,evaluation}/*`；`shared/.../api/local/Local{Bykc,Judge,Spoc,Evaluation}*.kt` |
 | 场馆/抢场/校车 | `ui/screens/{sport,cgyy,bus}/*`；`shared/.../api/local/LocalCgyy*.kt`、`LocalBusApi.kt` |
@@ -343,7 +343,6 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 
 ### 合规边界（不要越过）
 - 不伪造 `signId`/二维码、不代签、不写脚本模拟他人签到；只做本人现场扫码 + 只读查询。
-- 不写卡、不模拟 NFC 卡；校园卡读取器只读 + 本地记录。
 - 真实账号/密码只放 `local.properties`（gitignore），不写进日志、不提交。
 - 收银台/支付 scheme 不进日志明文（`RedactingHttpLogger`、`platformLog` 只记长度/状态）。
 

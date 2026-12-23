@@ -68,7 +68,6 @@ import cn.edu.ubaa.ui.screens.menu.SettingsScreen
 import cn.edu.ubaa.ui.screens.network.CampusNetScreen
 import cn.edu.ubaa.ui.screens.network.CampusNetUiState
 import cn.edu.ubaa.ui.screens.network.CampusNetViewModel
-import cn.edu.ubaa.ui.screens.nfc.CampusCardReaderScreen
 import cn.edu.ubaa.ui.screens.schedule.CourseDetailScreen
 import cn.edu.ubaa.ui.screens.schedule.ScheduleScreen
 import cn.edu.ubaa.ui.screens.schedule.ScheduleUiState
@@ -170,7 +169,6 @@ internal fun MainRouteContent(screen: AppScreen, deps: MainRouteDeps) {
     AppScreen.HOME,
     AppScreen.REGULAR,
     AppScreen.ADVANCED,
-    AppScreen.CAMPUS_CARD_READER,
     AppScreen.MY,
     AppScreen.SETTINGS,
     AppScreen.ABOUT -> HomeGroupRoute(screen, deps)
@@ -259,10 +257,8 @@ private fun HomeGroupRoute(screen: AppScreen, deps: MainRouteDeps) {
             onBusClick = { deps.navigateTo(AppScreen.BUS_HOME) },
             onEvaluationClick = { deps.navigateTo(AppScreen.EVALUATION) },
             onYgdkClick = { deps.navigateTo(AppScreen.YGDK_HOME) },
-            onCardReaderClick = { deps.navigateTo(AppScreen.CAMPUS_CARD_READER) },
             gridState = deps.advancedGridState,
         )
-    AppScreen.CAMPUS_CARD_READER -> CampusCardReaderScreen()
     AppScreen.MY -> MyScreen(userInfo = deps.userInfo)
     AppScreen.SETTINGS ->
         SettingsScreen(

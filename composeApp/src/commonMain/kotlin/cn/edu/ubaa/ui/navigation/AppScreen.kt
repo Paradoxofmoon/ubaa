@@ -44,7 +44,6 @@ enum class AppScreen {
   ELECTRICITY,
   YGDK_HOME,
   YGDK_FORM,
-  CAMPUS_CARD_READER,
 }
 
 /**
@@ -59,7 +58,7 @@ object AppScreenGroups {
   /**
    * 不显示底部导航的页面：除三个一级页面外全部隐藏。
    *
-   * 之前这份「隐藏名单」是在 MainAppScreen 里手写的 30 多项 listOf，新增的 SPORT_HOME、BUS_HOME、CAMPUS_CARD_READER
+   * 之前这份「隐藏名单」是在 MainAppScreen 里手写的 30 多项 listOf，新增的 SPORT_HOME、BUS_HOME 等
    * 都漏了——这些页面底部还显示着 tab 栏，与同级的 CGYY / LIBBOOK / CARD 表现不一致。改为从枚举推导，新增页面自动生效。
    */
   val bottomNavHidden: Set<AppScreen> = AppScreen.entries.toSet() - root
@@ -88,7 +87,7 @@ object AppScreenGroups {
  * 屏幕所属的底部 Tab（决定进入该屏 / 回退到该屏时高亮哪个 tab；null 表示不改动当前高亮）。
  *
  * 之前 `navigateTo` 和 `navigateBack` 里各有一份 30 多行的 when 映射，加一个页面要改两处、还漏过 BUS_HOME /
- * CAMPUS_CARD_READER；现在只维护这一份。
+ 现在只维护这一份。
  */
 internal fun appScreenBottomTab(screen: AppScreen): BottomNavTab? =
     when (screen) {
@@ -129,7 +128,6 @@ internal fun appScreenBottomTab(screen: AppScreen): BottomNavTab? =
       AppScreen.EVALUATION,
       AppScreen.YGDK_HOME,
       AppScreen.YGDK_FORM,
-      AppScreen.CAMPUS_CARD_READER -> BottomNavTab.ADVANCED
       AppScreen.MY,
       AppScreen.SETTINGS,
       AppScreen.ABOUT -> null
@@ -183,5 +181,4 @@ fun appScreenTitle(screen: AppScreen, gradeTermName: String? = null): String =
       AppScreen.ELECTRICITY -> "电费充值"
       AppScreen.YGDK_HOME -> "阳光打卡"
       AppScreen.YGDK_FORM -> "新增打卡"
-      AppScreen.CAMPUS_CARD_READER -> "校园卡读取器"
     }

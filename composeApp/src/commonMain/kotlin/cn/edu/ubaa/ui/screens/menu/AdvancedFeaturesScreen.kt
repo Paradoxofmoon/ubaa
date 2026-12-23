@@ -53,12 +53,6 @@ internal fun advancedFeatureItems(icons: AppIconSet): List<AdvancedFeatureItem> 
             icon = icons.AssignmentTurnedIn,
         ),
         AdvancedFeatureItem(
-            id = "card_reader",
-            title = "校园卡读取器",
-            description = "用手机 NFC 读取校园卡信息",
-            icon = icons.AddCard,
-        ),
-        AdvancedFeatureItem(
             id = "more",
             title = "更多功能",
             description = "更多高级功能正在开发中...",
@@ -73,7 +67,6 @@ fun AdvancedFeaturesScreen(
     onBusClick: () -> Unit,
     onEvaluationClick: () -> Unit,
     onYgdkClick: () -> Unit,
-    onCardReaderClick: () -> Unit,
     gridState: LazyGridState,
     modifier: Modifier = Modifier,
 ) {
@@ -98,7 +91,6 @@ fun AdvancedFeaturesScreen(
                 "venue" -> onVenueClick()
                 "bus" -> onBusClick()
                 "ygdk" -> onYgdkClick()
-                "card_reader" -> onCardReaderClick()
                 "evaluation" -> onEvaluationClick()
               }
             },
