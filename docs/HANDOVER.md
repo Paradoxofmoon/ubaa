@@ -1,6 +1,6 @@
 # UBAA 开发交接文档（Paradoxofmoon/ubaa）
 
-> 最后更新：2026-12-21 01:40（Asia/Shanghai）
+> 最后更新：2026-12-23 10:00（Asia/Shanghai）
 > 维护约定：**全节由 AI 维护** = §1–§10。每次开发、修复、发布后更新顶部日期、相关小节与「更新记录」，与代码改动同一次 commit 提交。§10「用户自维护区」是 **AI 整理、用户确认** 的区（真机走查结论、真实账号实测、扫码签到 Phase 0 等 AI 做不了或需本人操作的事）：AI 负责把用户口述/日志里的结论落进文档，不代填未经用户确认的内容。交接时先读本文，再看 `README.md` 与 `git log`。
 
 ---
@@ -109,9 +109,9 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 | 阳光打卡 | 打卡列表/新增 | ✅ | |
 | 研讨室 | 预约（原生 + 网页兜底）、我的预约、门锁密码、入场验票码 | ✅ | 网页路径保留 `CgyyWebViewReserveScreen` |
 | 校园卡读取器（NFC） | 只读 M1/CPU 卡摘要 + 本地「刷卡签到」记录 | ✅ | 只读、不写卡、不模拟卡；不涉及支付 |
-| 考勤查询（iClass） | 学期 → 课程 → 每次课签到明细 | 🟡 | 2026-12-18 新增，见 §4.3；学期/课程接口真实账号已通，明细接口待用户确认 |
-| 课程签到（旧） | 今日课程列表（`getTodayClasses` 可用）+ 旧 `performSignin` | ⛔ 签到不可用 | 旧直签协议已停用；现要求**企业微信 OAuth code**（2026-12-21 用户实测）。`SigninScreen` 与首页待办「签到」按钮待清理（见 §6 P2）；只读考勤查询见上一行 |
-| 扫码签到（原生直提） | 解析二维码 → 直接 POST 签到 | ⛔ 已否决 | 2026-12-21 用户完成完整鉴权后实测：**必须企业微信 OAuth code**，普通 SSO / 原生直提走不通；Phase 1 不做，仅保留协议记录（§4.4） |
+| 考勤查询（iClass） | 学期 → 课程 → 每次课签到明细 | ✅ | 2026-12-18 新增，见 §4.3；明细要「正式上课后」才有（明细区已加提示）。 |
+| 课程签到（iClass） | 首页待办「签到」/ 课程签到页 → 一键签到 | ✅ | 2026-12-23 上线（v1.11.0）：走**层3**（企微 OAuth code → `get_sign_secret` → HMAC → `stu_scan_sign`），见 §4.4.1–4.4.6；需设置里「记住密码」。待办仍只在「课前 10 分钟 ~ 下课」显示。 |
+| 扫码签到（原生直提，已否决） | 解析二维码 → 直接 POST 签到 | ⛔ 已否决 | 2026-12-21 实测必须企业微信 OAuth code；**但**企微链路的「一键签到」已实现并验证（见上一行 / §4.4.1） |
 | 外观/设置 | 深浅色跟随系统、双图标风格、连接模式、清除缓存、检查更新/公告（需自建 `API_ENDPOINT`，默认关） | ✅ | |
 
 ---
@@ -170,6 +170,8 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 - 测试：`LocalAttendanceApiBackendTest` 6 例、`AttendanceViewModelTest` 7 例、`AttendanceFormatTest` 11 例。
 
 ### 4.4 扫码签到（iClass）——⛔ 已否决：需要企业微信 OAuth code（2026-12-21 用户实测）
+
+> ⚠️ **本节是当时的「否决」结论，已被 §4.4.1–4.4.5 推翻**：层3（企微 OAuth code → 签名 → 提交）**已实现并通过真机验证**（2026-12-21 14:41 显示「签到成功」）。读 §4.4 时请以 §4.4.6 的现状为准。
 
 > **结论（2026-12-21，用户完成完整鉴权后实测）**：iClass 扫码签到**必须企业微信 OAuth code**（`getwecom` / `getSignSecretDataWithCode` 这条链路，服务端校验企微身份），普通 SSO 会话 + 原生二维码直接 POST **走不通**。→ **「App 内识别二维码 + 直接提交」方案否决，Phase 1 不再做**。
 > 此前（2026-12-21 00:40 前后）本文档曾依据旧抓包/探测推断「不依赖企微、大概率可行」，该评估**作废**（错误原因见下方「更正」）。
@@ -258,6 +260,19 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
   ② 把「课程签到」页 / 首页待办的入口接到层3（已接：`SigninViewModel.performSignin` 走 `performSigninWithWecom`）；
   ③ 考虑「签到窗口」是否放宽（目前待办仍只显示于课前 10 分钟 ~ 下课）。
 - 待办：`loadedOnce` 失败不重置的小坑（§4.4.4 提到前的讨论）—— 用户说先不动。
+
+#### 4.4.6 扫码签到现状总结（2026-12-23，v1.11.0 发布）
+
+**能用的**：首页待办「签到」（课前 10 分钟 ~ 下课出现）→ `SigninViewModel.performSignin` → `SigninApi.performSigninWithWecom`
+→ `IclassScanSignin.fetchWecomOAuthCode`（qywx 原生：GET 配置 → RSA 登录 5006 → get_st 3004 → get_hkey 10 → check_login_status 2251 → check_oauth2 131）
+→ `LocalSigninApiBackend.performSigninWithCode`（`get_sign_secret` → HMAC-SHA256 `"JYDSIGN"+taskid+nonce+"stu_scan_sign"` → `stu_scan_sign`）。
+
+**前置**：需在设置里「记住密码」（`CredentialStore`）；Android/JVM only（iOS/JS/Wasm 缺原语）；直连可达 `qywx.buaa.edu.cn`（校内 10.212.28.18）。
+
+**错误**：`IclassWecomException(stage=CONFIG/LOGIN/SESSION/OAUTH)`，`userMessage()` 给用户 + `shortDiagnostic()`（`STAGE: detail`）排障。
+**关键坑**：`qywx .../client_corp_conf` 只能 GET（POST 返回 HTML）；`catch { }` 的 LUB 是 `Any`（要显式 null）。
+**测试入口**：`SHOW_SIGNIN_DEBUG=false`（`SigninDebugSection.kt` 保留）。
+**已知**：考勤明细要上课后才有（已加提示）；`loadedOnce` 失败不重置（未修）；考勤查询页无刷新入口。
 
 ### 4.5 NFC 校园卡读取器（只读）与本地签到
 
@@ -370,6 +385,7 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 
 | 日期 | 摘要 | 相关提交 |
 |---|---|---|
+| 2026-12-23 | **v1.11.0 发布**：层3 扫码签到（企微签名链）真机验证通过并上线（首页待办「签到」→ `performSigninWithWecom`）；错误分 4 阶段 + `STAGE: detail`；考勤查询明细区加「上课后才显示」提示；修 `client_corp_conf` 必须 GET；测试入口默认隐藏（`SHOW_SIGNIN_DEBUG=false`）；版本 1.10.0→1.11.0 / code 33 | 本次 |
 | 2026-12-21 | **扫码签到结论更新**：用户完成完整鉴权后实测 → 必须企业微信 OAuth code，原生「识别二维码+直提」不可行；§3/§4.4/§6 已更正（此前可行性评估作废，并写明误判原因）；签到入口清理方案列 P2 待用户决定 | 本次文档提交 |
 | 2026-12-21 | 补「二维码识别能否代替微信/企微环境」可行性评估（§4.4）：识别已验证；直接 POST 不依赖企微有证据但需 Phase 0 真码验证（**已被下一条实测推翻**） | 本次文档提交 |
 | 2026-12-21 | 交接文档拆分维护范围：§1–§9 由 AI 维护；新增 §10「用户自维护区」由用户手写（AI 不修改该节）→ 同日 01:2x 改为 **§1–§10 均由 AI 维护**（§10 改为「AI 整理、用户确认」），并补入 12-21 扫码签到三次实测记录、企微配置公钥、待确认项 | 本次文档提交 |
