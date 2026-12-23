@@ -1,6 +1,6 @@
 # UBAA 开发交接文档（Paradoxofmoon/ubaa）
 
-> 最后更新：2026-12-23 10:00（Asia/Shanghai）
+> 最后更新：2026-12-23 11:00（Asia/Shanghai）
 > 维护约定：**全节由 AI 维护** = §1–§10。每次开发、修复、发布后更新顶部日期、相关小节与「更新记录」，与代码改动同一次 commit 提交。§10「用户自维护区」是 **AI 整理、用户确认** 的区（真机走查结论、真实账号实测、扫码签到 Phase 0 等 AI 做不了或需本人操作的事）：AI 负责把用户口述/日志里的结论落进文档，不代填未经用户确认的内容。交接时先读本文，再看 `README.md` 与 `git log`。
 
 ---
@@ -384,6 +384,7 @@ $adb='D:\platform-tools-latest-windows\platform-tools\adb.exe'
 
 | 日期 | 摘要 | 相关提交 |
 |---|---|---|
+| 2026-12-23 | **移除 NFC 校园卡读取器**（手机厂商 NFC 权限受限、多数手机不可用）：删 `ui/screens/nfc/`、`nfc/` 全包+5 平台 actual+测试、`CampusCardCheckInStore`、`AppScreen.CAMPUS_CARD_READER` 及其路由/菜单入口、MainActivity 的 NfcForegroundBridge、manifest 的 NFC 权限与 feature | `1e99957` |
 | 2026-12-23 | **v1.11.0 发布**：层3 扫码签到（企微签名链）真机验证通过并上线（首页待办「签到」→ `performSigninWithWecom`）；错误分 4 阶段 + `STAGE: detail`；考勤查询明细区加「上课后才显示」提示；修 `client_corp_conf` 必须 GET；测试入口默认隐藏（`SHOW_SIGNIN_DEBUG=false`）；版本 1.10.0→1.11.0 / code 33 | 本次 |
 | 2026-12-21 | **扫码签到结论更新**：用户完成完整鉴权后实测 → 必须企业微信 OAuth code，原生「识别二维码+直提」不可行；§3/§4.4/§6 已更正（此前可行性评估作废，并写明误判原因）；签到入口清理方案列 P2 待用户决定 | 本次文档提交 |
 | 2026-12-21 | 补「二维码识别能否代替微信/企微环境」可行性评估（§4.4）：识别已验证；直接 POST 不依赖企微有证据但需 Phase 0 真码验证（**已被下一条实测推翻**） | 本次文档提交 |
